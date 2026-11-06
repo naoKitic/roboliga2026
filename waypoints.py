@@ -98,6 +98,10 @@ class Waypoint():
         start = (start_p.x, start_p.y)
         end = (end_p.x, end_p.y)
 
+        for x, y in (start, end):
+            if not (0 <= x < cols and 0 <= y < rows) or self.board[y][x] == 1:
+                return None
+
         queue = deque([start])
 
         visited = {start}
@@ -114,16 +118,16 @@ class Waypoint():
                     curr = parent[curr]
                 return path[::-1]
 
-            row, col = curr
+            x, y = curr
 
-            for dr, dc in directions:
-                new_row = row + dr
-                new_col = col + dc
+            for dx, dy in directions:
+                new_x = x + dx
+                new_y = y + dy
 
-                next_point = (new_row, new_col)
-                if not (0 <= new_row < rows and 0 <= new_col < cols):
+                next_point = (new_x, new_y)
+                if not (0 <= new_x < cols and 0 <= new_y < rows):
                     continue
-                if self.board[new_row][new_col] == 1:
+                if self.board[new_y][new_x] == 1:
                     continue
                 if next_point in visited:
                     continue
@@ -132,6 +136,9 @@ class Waypoint():
                 parent[next_point] = curr
 
                 queue.append(next_point)
+
+        return None
+        
             
 
 
