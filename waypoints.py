@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 
 from config import *
-from math import floor
 from util_classes import Point
+from collections import deque
+from math import floor
 
 class Waypoint():
     
@@ -34,8 +35,53 @@ class Waypoint():
     def is_same_path(self):
         pass    
     
-    def find_path(self, start, end):
-        pass
+    def find_path(self, start_p: Point, end_p: Point):
+        rows = len(self.board)
+        cols = len(self.board[0])
+
+        directions = [
+            (-1, 0),
+            (1, 0),
+            (0, -1),
+            (0, 1)
+        ]
+        start = (start_p.x, start_p.y)
+        end = (end_p.x, end_p.y)
+
+        queue = deque([start])
+
+        visited = {start}
+        parent = {start: None}
+
+        while queue: 
+            curr =  queue.popleft()
+
+            if curr == end:
+                path = []
+
+                while curr is not None:
+                    path.append(Point({"x" : curr[0], "y" : curr[1]}))
+                    curr = parent[curr]
+                return path[::-1]
+
+            row, col = curr
+
+            for dr, dc in directions:
+                new_row = row + dr
+                new_col = col + dc
+
+                next_point = (new_row, new_col)
+                if not (0 <= new_row < rows and 0 <= new_col < cols):
+                    continue
+                if self.board[new_row, new_col] == 1:
+                    continue
+                if next_point in visited:
+                    continue
+
+                visited.add(next_point)
+                parent[next_point] = curr
+
+                queue.append(next_point)
             
     def coord_to_map(coord):
         x = floor((coord.x - 100) / 500 + 0.1)
