@@ -36,6 +36,12 @@ class Waypoint():
         y = floor((coord.y - 100) / 500 + 0.1)
         new_point = Point({'x': x, 'y': y})   
         return new_point
+
+    def map_to_coord(self, coord):
+        x = 50 + coord.x * 500 + 250
+        y = 50 + coord.y * 500 + 250
+        new_point = Point({'x': x, 'y': y})
+        return new_point
         
     # Pass objects part of the game_state dict
     # Loop through 
