@@ -3,9 +3,10 @@
 
 from ev3dev2.sensor.lego import ColorSensor
 from ev3dev2.motor import LargeMotor
+from ev3dev2.motor import MediumMotor
 from ev3dev2.sound import Sound
 from ev3dev2.button import Button
-from ev3dev2.motor import OUTPUT_B, OUTPUT_C
+from ev3dev2.motor import OUTPUT_B, OUTPUT_C, OUTPUT_A, OUTPUT_D
 
 from pid import *
 from util_classes import *
@@ -83,28 +84,15 @@ conn = Connection(url)
 print('Zakasnitev v komunikaciji s streznikom ... ', end='', flush=True)
 print('%.4f s' % (conn.test_delay(num_iters=10)))
 
-targets = [
-    Point({
-        'x' : 500,
-        'y' : 500
-    }),
-    
-    Point({
-        'x' : 1000,
-        'y' : 600
-    }),
-    Point({
-        'x' : 500,
-        'y' : 500
-    }),
-]
+targets = []
 
-target_idx = 0
-target = targets[0]
+target_idx = 1
 state = State.FORWARD
 state_old = State.IDLE
 left_motor = LargeMotor(MOTOR_LEFT_PORT)
 right_motor = LargeMotor(MOTOR_RIGHT_PORT)
+
+medium_motor = MediumMotor(OUTPUT_D)
 
 speed_left = 0
 speed_right = 0
@@ -124,8 +112,25 @@ try:
     left_motor.run_forever(speed_sp=speed_left)
     right_motor.run_forever(speed_sp=speed_right)
     
+    medium_motor.on_for_rotations(speed=-50, rotations=0.21)
+    sleep(1)
+
+    medium_motor.stop()
     arrived = False
     state_changed = False
+    
+    start_raw = Point({'x' : game_state['robots'][ROBOT_ID]['position']['x'], 'y' : game_state['robots'][ROBOT_ID]['position']['y']})
+    start = board.coord_to_map(start_raw)
+    targets_raw = board.find_path(start, Point({'x' : 4, 'y' : 3}))
+    
+    for point in targets_raw:
+        target = board.map_to_coord(point)
+        targets.append(target)
+        print(str(point.x) + ", " + str(point.y))
+        
+    
+    
+    target = targets[1]
     while not arrived and not btn.down:
         game_state = conn.request()
         
@@ -214,11 +219,14 @@ try:
 
             print(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
         sleep(0.1)
-    
+    medium_motor.on_for_rotations(speed=50, rotations=0.21)
+
     left_motor.stop(stop_action="brake")
     right_motor.stop(stop_action="brake")
     
 except Exception as err:
     print(str(err))
+    medium_motor.on_for_rotations(speed=50, rotations=0.2)
+
     left_motor.stop(stop_action="brake")
     right_motor.stop(stop_action="brake")

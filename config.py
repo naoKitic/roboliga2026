@@ -1,4 +1,4 @@
-from ev3dev2.motor import LargeMotor, OUTPUT_B, OUTPUT_C
+from ev3dev2.motor import LargeMotor, OUTPUT_B, OUTPUT_C, OUTPUT_A, OUTPUT_D 
 
 #### CONFIGURATIONS ####################################################
 
@@ -6,8 +6,8 @@ SPEED_MAX = 600 # Max allowed speed by any of the motors
 SPEED_BASE_MAX = 500 # Max allowed speed when going forward. Set lower than 
                      # speed max to allow turning at this speed
                      
-TOLERANCE = 20 # How close x and y should be to be at that point
-ANGLE_TOLERANCE = 5 # how close to the angle we need to be to start
+TOLERANCE = 100 # How close x and y should be to be at that point
+ANGLE_TOLERANCE = 10 # how close to the angle we need to be to start
                       # moving forward
 
 # Game board parameters
