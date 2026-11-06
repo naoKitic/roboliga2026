@@ -33,7 +33,22 @@ class Waypoint():
         pass
         
     def is_same_path(self):
-        pass    
+        for iblock in self.curr_path:
+            try: 
+                iprev = self.prev['iblock']
+            except:
+                iprev = -1
+            try: 
+                icurr = self.curr['iblock']
+            except: 
+                icurr = -1
+
+            if iprev == -1 and icurr != -1:
+                return False
+            elif iprev != -1 and icurr == -1:
+                return False
+
+        return True
     
     def find_path(self, start_p: Point, end_p: Point):
         rows = len(self.board)
