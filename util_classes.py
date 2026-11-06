@@ -9,7 +9,7 @@ class Point():
         self.x = position['x']
         self.y = position['y']
     
-    def curr_loc():
+    def curr_loc(self):
         return '(' + str(self.x) + ',' + str(self.y) + ')' 
         
 

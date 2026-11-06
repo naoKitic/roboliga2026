@@ -4,6 +4,7 @@
 from config import *
 from util_classes import Point
 from collections import deque
+from math import floor
 
 class Waypoint():
     
@@ -82,7 +83,10 @@ class Waypoint():
 
                 queue.append(next_point)
             
-    def coord_to_map(self, coord):
-        pass
+    def coord_to_map(coord):
+        x = floor((coord.x - 100) / 500 + 0.1)
+        y = floor((coord.y - 100) / 500 + 0.1)
+        new_point = Point({'x': x, 'y': y})   
+        return new_point
 
     
