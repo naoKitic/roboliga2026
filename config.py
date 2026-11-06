@@ -1,0 +1,54 @@
+from ev3dev2.motor import LargeMotor, OUTPUT_B, OUTPUT_C
+
+#### CONFIGURATIONS ####################################################
+
+SPEED_MAX = 600 # Max allowed speed by any of the motors
+SPEED_BASE_MAX = 500 # Max allowed speed when going forward. Set lower than 
+                     # speed max to allow turning at this speed
+                     
+TOLERANCE = 20 # How close x and y should be to be at that point
+ANGLE_TOLERANCE = 5 # how close to the angle we need to be to start
+                      # moving forward
+
+# Game board parameters
+NUM_CELLS_WIDTH = 7
+NUM_CELLS_HEIGHT = 4
+CELL_WIDTH = 10
+CELL_HEIGHT = 10
+
+# PID parameters
+# Pid for turning speed
+# ~ PID_TURN_KP = -2
+# ~ PID_TURN_KI = 0
+# ~ PID_TURN_KD = 0.2
+# ~ PID_TURN_INT_MAX = 100
+
+# Obračanje na mestu in zavijanje med vožnjo naravnost
+PID_TURN_KP = -3.0
+PID_TURN_KI = -0.5
+PID_TURN_KD = 0.0
+PID_TURN_INT_MAX = 100
+
+# Pid for going forward
+PID_STRAIGHT_KP = 10
+PID_STRAIGHT_KI = 0
+PID_STRAIGHT_KD = 3
+PID_STRAIGHT_INT_MAX = 100
+
+# Robot configurations
+MOTOR_LEFT_PORT = OUTPUT_C
+MOTOR_RIGHT_PORT = OUTPUT_B
+ROBOT_ID = '41'
+
+SERVER_URL = "192.168.1.137:8088/game/"
+GAME_ID = "11de"
+
+# For testing using odometry, will not be used in the actual setting 
+TEST_MODE = False
+UNIT_LEN = 2.208333333
+ROBOT_WIDTH = 14.5 # width of the robot
+ROBOT_LEN = 20 # length of the robot
+WHEEL_DIAMETER_CM = 2.5 # diameter of the wheel
+TRACK_WIDTH_CM = 9.5 # distance between wheels 
+BOARD_WIDTH = 3500
+BOARD_HEIGHT = 2500

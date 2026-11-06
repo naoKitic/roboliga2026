@@ -1,0 +1,223 @@
+#!/home/robot/roboliga/bin/python
+# -*- coding: utf-8 -*-
+
+from ev3dev2.sensor.lego import ColorSensor
+from ev3dev2.motor import LargeMotor
+from ev3dev2.sound import Sound
+from ev3dev2.button import Button
+from ev3dev2.motor import OUTPUT_B, OUTPUT_C
+
+from pid import *
+from util_classes import *
+from odometry import *
+from connection import *
+from config import *
+import math
+from time import sleep, time
+from waypoints import *
+
+#### HELPER FUNCTIONS ##################################################
+
+def get_angle(p1, a1, p2) -> float:
+    """
+    Izračunaj kot, za katerega se mora zavrteti robot, da bo obrnjen proti točki p2.
+    Robot se nahaja v točki p1 in ima smer (kot) a1.
+    """
+    if TEST_MODE:
+        a = math.degrees(math.atan2(p2.x - p1.x, p2.y-p1.y))
+    else:
+        a = math.degrees(math.atan2(p2.y-p1.y, p2.x - p1.x))
+    a_rel = a - a1
+    if abs(a_rel) > 180:
+        if a_rel > 0:
+            a_rel = a_rel - 360
+        else:
+            a_rel = a_rel + 360
+
+    return a_rel
+
+
+def get_distance(p1: Point, p2: Point) -> float:
+    """
+    Evklidska razdalja med dvema točkama na poligonu.
+    """
+    return math.sqrt((p2.x-p1.x)**2 + (p2.y-p1.y)**2)
+
+
+#### INITIALIZATIONS ###################################################
+
+# Pid for pure turning
+PID_turn = PID(
+    setpoint=0,
+    Kp=PID_TURN_KP,
+    Ki=PID_TURN_KI,
+    Kd=PID_TURN_KD,
+    integral_limit=PID_TURN_INT_MAX)
+
+# Pid for forward speed
+PID_frwd_base = PID(
+    setpoint=0,
+    Kp=PID_STRAIGHT_KP,
+    Ki=PID_STRAIGHT_KI,
+    Kd=PID_STRAIGHT_KD,
+    integral_limit=PID_STRAIGHT_INT_MAX)
+    
+# Pid for turning while going forward
+PID_frwd_turn = PID(
+    setpoint=0,
+    Kp=PID_TURN_KP,
+    Ki=PID_TURN_KI,
+    Kd=PID_TURN_KD,
+    integral_limit=PID_TURN_INT_MAX)
+
+btn = Button()
+
+# For testing using odometry, will not be used in the actual setting 
+# ~ if TEST_MODE:
+# ~ conn = RobotOdometry(MOTOR_LEFT_PORT, MOTOR_RIGHT_PORT, WHEEL_DIAMETER_CM, TRACK_WIDTH_CM)
+# ~ else:
+url = SERVER_URL + GAME_ID
+print('Vzpostavljanje povezave z naslovom ' + url + ' ... ', end='', flush=True)
+conn = Connection(url)
+    
+print('Zakasnitev v komunikaciji s streznikom ... ', end='', flush=True)
+print('%.4f s' % (conn.test_delay(num_iters=10)))
+
+targets = [
+    Point({
+        'x' : 500,
+        'y' : 500
+    }),
+    
+    Point({
+        'x' : 1000,
+        'y' : 600
+    }),
+    Point({
+        'x' : 500,
+        'y' : 500
+    }),
+]
+
+target_idx = 0
+target = targets[0]
+state = State.FORWARD
+state_old = State.IDLE
+left_motor = LargeMotor(MOTOR_LEFT_PORT)
+right_motor = LargeMotor(MOTOR_RIGHT_PORT)
+
+speed_left = 0
+speed_right = 0
+
+board = Waypoint(board_width=200, board_height=100)
+
+#### MAIN LOOP #########################################################
+# ~ for point in targets:
+    # ~ board.set_target(point.x, point.y)
+
+# ~ board.__str__()
+try:
+    game_state = conn.request()
+        
+    
+    left_motor.run_forever(speed_sp=speed_left)
+    right_motor.run_forever(speed_sp=speed_right)
+    
+    arrived = False
+    state_changed = False
+    while not arrived and not btn.down:
+        game_state = conn.request()
+        
+        if state != state_old:
+            state_changed = True
+        else:
+            state_changed = False
+        state_old = state
+
+        if ROBOT_ID in game_state['robots']:    
+            curr = Point(game_state['robots'][ROBOT_ID]['position'])
+            robot_dir = game_state['robots'][ROBOT_ID]['dir']
+        else:
+            raise Exception("Robot not found in game state...")
+        
+        
+        if abs(curr.x - target.x) <= TOLERANCE and abs(curr.y - target.y) <= TOLERANCE:
+            print(f"Arrived at ({target.x},{target.y})!")
+            state = State.LOAD_NEXT
+            
+            
+        if state == State.LOAD_NEXT:
+            target_idx += 1
+            if target_idx >= len(targets):
+                arrived = True
+                continue
+            else:
+                target = targets[target_idx]
+                print(f"Next target is ({target.x},{target.y})")
+                state = State.TURN
+                
+        elif state == State.IDLE: 
+            speed_left = 0
+            speed_right = 0
+            print("Stopped!")
+            
+        elif state == State.TURN:
+            if state_changed:
+                PID_turn.reset()
+            
+            angle = get_angle(curr, robot_dir, target)
+            turn = PID_turn.update(measurement=angle)
+            
+            if abs(angle) <= ANGLE_TOLERANCE:
+                state = State.FORWARD
+                continue
+            
+            speed_left = -turn
+            speed_right = turn
+            
+        elif state == State.FORWARD:
+            if state_changed:
+                PID_frwd_base.reset()
+                PID_frwd_turn.reset()
+            
+            distance = get_distance(curr, target)
+            angle = get_angle(curr, robot_dir, target)
+            base = PID_frwd_base.update(measurement=distance)
+            turn = PID_frwd_turn.update(measurement=angle)
+            base = min(max(base, -SPEED_BASE_MAX),
+                         SPEED_BASE_MAX)
+            speed_right = -base + turn
+            speed_left = -base - turn
+
+
+        speed_right = round(
+            min(
+                max(speed_right, -SPEED_MAX),
+                SPEED_MAX
+            )
+        )
+        speed_left = round(
+            min(
+                max(speed_left, -SPEED_MAX),
+                SPEED_MAX
+            )
+        )
+        left_motor.run_forever(speed_sp=speed_left)
+        right_motor.run_forever(speed_sp=speed_right)
+        
+        angle_to_target = get_angle(curr, robot_dir, target)
+        print(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
+
+        if TEST_MODE:
+            angle_to_target = get_angle(curr, robot_dir, target)
+
+            print(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
+        sleep(0.1)
+    
+    left_motor.stop(stop_action="brake")
+    right_motor.stop(stop_action="brake")
+    
+except Exception as err:
+    print(str(err))
+    left_motor.stop(stop_action="brake")
+    right_motor.stop(stop_action="brake")
