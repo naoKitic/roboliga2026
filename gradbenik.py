@@ -118,7 +118,8 @@ board = Waypoint(board_width=200, board_height=100)
 # ~ board.__str__()
 try:
     game_state = conn.request()
-        
+    
+    board.update(game_state['objects'])
     
     left_motor.run_forever(speed_sp=speed_left)
     right_motor.run_forever(speed_sp=speed_right)

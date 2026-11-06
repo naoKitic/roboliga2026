@@ -5,14 +5,24 @@ from config import *
 from util_classes import Point
 from collections import deque
 from math import floor
+import pdb
+import copy
 
 class Waypoint():
     
     def __init__(self, board_width=BOARD_WIDTH, board_height=BOARD_HEIGHT):
         # On init create a 2D binary table which is a graph that represents
         # the board state
-        self.board = [[0 for _ in range(NUM_CELLS_HEIGHT)] for _ in range(NUM_CELLS_WIDTH)]
-        self.prev = {}
+        self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
+        self.prev = {
+            'construction_material' : {},
+            'trees' : {},
+        }
+        self.curr = {
+            'construction_material' : {},
+            'trees' : {}
+        }
+        
         self.curr_path = []
         
     def __str__(self):
@@ -20,17 +30,36 @@ class Waypoint():
             for j in range(len(self.board)):
                 print(self.board[j][i], end="")
             print()
+            
+    def coord_to_map(self, coord):
+        x = floor((coord.x - 100) / 500 + 0.1)
+        y = floor((coord.y - 100) / 500 + 0.1)
+        new_point = Point({'x': x, 'y': y})   
+        return new_point
         
+    # Pass objects part of the game_state dict
+    # Loop through 
     def update(self, new):
-        for block in new:
-            if key in self.prev:
-                if self.prev[key] != value:
-                    self.prev[key] = value
-                    
+        self.prev = copy.deepcopy(self.curr)
+        for key, blocks in new.items():
+            for block in blocks.values():
+                curr_block = block["id"] 
                 
-            else:
-                self.prev[key] = value
-        pass
+                new_coords = self.coord_to_map(Point({'x' : block["position"]["x"], 'y' : block["position"]["y"]}))
+                if curr_block in self.prev[key]:
+                    curr_point = self.prev[key][curr_block]
+                    prev_coords = curr_point
+                    
+                    if prev_coords.x != new_coords.x or prev_coords.y != new_coords.y:
+                        self.board[prev_coords.y][prev_coords.x] = 0
+                        self.board[new_coords.y][new_coords.x] = 1
+                    
+                    self.curr[key][curr_block] = new_coords
+                
+                else:
+                    self.board[new_coords.y][new_coords.x] = 1
+                    self.curr[key][curr_block] = new_coords
+                    
         
     def is_same_path(self):
         for iblock in self.curr_path:
@@ -88,7 +117,7 @@ class Waypoint():
                 next_point = (new_row, new_col)
                 if not (0 <= new_row < rows and 0 <= new_col < cols):
                     continue
-                if self.board[new_row, new_col] == 1:
+                if self.board[new_row][new_col] == 1:
                     continue
                 if next_point in visited:
                     continue
@@ -98,10 +127,6 @@ class Waypoint():
 
                 queue.append(next_point)
             
-    def coord_to_map(coord):
-        x = floor((coord.x - 100) / 500 + 0.1)
-        y = floor((coord.y - 100) / 500 + 0.1)
-        new_point = Point({'x': x, 'y': y})   
-        return new_point
+
 
     
