@@ -2,6 +2,8 @@
 # -*- coding: utf-8 -*-
 
 from config import *
+from math import floor
+from util_classes import Point
 
 class Waypoint():
     
@@ -35,7 +37,10 @@ class Waypoint():
     def find_path(self, start, end):
         pass
             
-    def coord_to_map(self, coord):
-        pass
+    def coord_to_map(coord):
+        x = floor((coord.x - 100) / 500 + 0.1)
+        y = floor((coord.y - 100) / 500 + 0.1)
+        new_point = Point({'x': x, 'y': y})   
+        return new_point
 
     
