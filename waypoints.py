@@ -25,6 +25,7 @@ class Waypoint():
         }
 
         self.curr_robot = None
+
         self.curr_path = None
         self.next_path = None
         self.OBSTACLES = (-1, -2)
@@ -55,8 +56,9 @@ class Waypoint():
     def update(self, new):
         self.prev = copy.deepcopy(self.curr)
         self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
+        self.curr_robot = Point(new['robots'][ROBOT_ID]['position'])
 
-        for key, blocks in new.items():
+        for key, blocks in new['objects'].items():
             
             for block in blocks.values():
                 if key == 'construction_material':
