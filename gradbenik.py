@@ -122,8 +122,9 @@ try:
     start_raw = Point({'x' : game_state['robots'][ROBOT_ID]['position']['x'], 'y' : game_state['robots'][ROBOT_ID]['position']['y']})
     start = board.coord_to_map(start_raw)
     targets_raw = board.find_path(start, Point({'x' : 4, 'y' : 3}))
+    targets_raw_optimised = board.simplify_path(targets_raw)
     
-    for point in targets_raw:
+    for point in targets_raw_optimised:
         target = board.map_to_coord(point)
         targets.append(target)
         print(str(point.x) + ", " + str(point.y))
