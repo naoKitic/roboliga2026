@@ -48,7 +48,19 @@ class Waypoint():
     def update(self, new):
         self.prev = copy.deepcopy(self.curr)
         for key, blocks in new.items():
+            
             for block in blocks.values():
+                if key == 'construction_material':
+                    if block["type"] == "steel":
+                        curr_val = 2
+                    else:
+                        curr_val = 1
+                else:
+                    if block["type"] == "cherry":
+                        curr_val = -2
+                    else:
+                        curr_val = -1
+                                    
                 curr_block = block["id"] 
                 
                 new_coords = self.coord_to_map(Point({'x' : block["position"]["x"], 'y' : block["position"]["y"]}))
@@ -58,12 +70,12 @@ class Waypoint():
                     
                     if prev_coords.x != new_coords.x or prev_coords.y != new_coords.y:
                         self.board[prev_coords.y][prev_coords.x] = 0
-                        self.board[new_coords.y][new_coords.x] = 1
+                        self.board[new_coords.y][new_coords.x] = curr_val
                     
                     self.curr[key][curr_block] = new_coords
                 
                 else:
-                    self.board[new_coords.y][new_coords.x] = 1
+                    self.board[new_coords.y][new_coords.x] = curr_val
                     self.curr[key][curr_block] = new_coords
                     
         
