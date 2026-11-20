@@ -305,7 +305,7 @@ class Waypoint():
             if self._is_obstacle(x, y):
                 return False
 
-        for x, y in self._cells_between(a, b):
+        for x, y in self.cells_between(a, b):
             if self._is_obstacle(x, y):
                 return False
         return True

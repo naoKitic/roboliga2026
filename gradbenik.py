@@ -102,10 +102,9 @@ speed_left = 0
 speed_right = 0
 
 board = Waypoint()
-
-while not touch_sensor.is_pressed:
-    medium_motor.on_for_rotations(speed=20, rotations=0.2)
-    sleep(0.5)
+# ~ while not touch_sensor.is_pressed:
+    # ~ medium_motor.on_for_rotations(speed=50, rotations=0.2)
+    # ~ sleep(0.5)
     
 
 #### MAIN LOOP #########################################################
@@ -121,10 +120,6 @@ try:
     left_motor.run_forever(speed_sp=speed_left)
     right_motor.run_forever(speed_sp=speed_right)
     
-    medium_motor.on_for_rotations(speed=-25, rotations=0.21)
-    sleep(1)
-
-    medium_motor.stop()
     arrived = False
     state_changed = False
     
@@ -145,7 +140,7 @@ try:
 
         targets = targets_raw
         target = targets[1]
-                
+        
         target_idx = 1
         state = State.FORWARD
         state_old = State.IDLE
