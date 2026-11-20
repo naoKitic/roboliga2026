@@ -107,7 +107,7 @@ board = Waypoint()
 try:
     game_state = conn.request()
     
-    board.update(game_state['objects'])
+    board.update(game_state)
     
     left_motor.run_forever(speed_sp=speed_left)
     right_motor.run_forever(speed_sp=speed_right)
