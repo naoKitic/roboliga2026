@@ -26,6 +26,8 @@ class Waypoint():
         }
         self.curr_robot = None
         
+        self.curr_robot = None
+
         self.curr_path = None
         self.next_path = None
         self.OBSTACLES = (-1, -2)
@@ -113,7 +115,6 @@ class Waypoint():
     
     def get_path(self):
         if self.curr_path == None and self.next_path == None:
-            
             self.find_next(self.coord_to_map(self.curr_robot))
 
         path = self.curr_path
@@ -125,11 +126,15 @@ class Waypoint():
     def find_next(self, start_p: Point):
         min = 999
         next_block = None
-        curr_path_to_block = []
-        curr_path_to_base = []
+        curr_path_to_block = None
+        curr_path_to_base = None
+        
+
         for candidate in self.curr["construction_material"].values():
             candidate_path_to_block = self.find_path(start_p, candidate)
             candidate_path_to_base = self.find_path(candidate, self.base[0])
+            if candidate_path_to_block is None or candidate_path_to_base is None:
+                continue # ignore unreachable
             simp_cand_path_to_block = self.simplify_path(candidate_path_to_block)
             simp_cand_path_to_base = self.simplify_path(candidate_path_to_base)
             candidate_dist = self.calc_path_dist(simp_cand_path_to_block)
@@ -144,8 +149,8 @@ class Waypoint():
                 curr_path_to_block = simp_cand_path_to_block
                 curr_path_to_base = simp_cand_path_to_base
     
-        self.path_to_block = curr_path_to_block
-        self.path_to_base = curr_path_to_base
+        self.curr_path = curr_path_to_block
+        self.next_path = curr_path_to_base
         return next_block
 
     def calc_path_dist(self, simp_cand_path): 

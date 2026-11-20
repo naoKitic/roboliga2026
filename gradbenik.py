@@ -133,9 +133,10 @@ try:
 
         targets = targets_raw
         target = targets[1]
+
         arrived = False
         while not arrived and not btn.down:
-            
+
             game_state = conn.request()
             
             if state != state_old:
@@ -195,7 +196,7 @@ try:
                 base = PID_frwd_base.update(measurement=distance)
                 turn = PID_frwd_turn.update(measurement=angle)
                 base = min(max(base, -SPEED_BASE_MAX),
-                             SPEED_BASE_MAX)
+                            SPEED_BASE_MAX)
                 speed_right = -base + turn
                 speed_left = -base - turn
 
