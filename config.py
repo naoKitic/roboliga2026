@@ -41,7 +41,7 @@ MOTOR_RIGHT_PORT = OUTPUT_B
 ROBOT_ID = '41'
 
 SERVER_URL = "192.168.1.137:8088/game/"
-GAME_ID = "11de"
+GAME_ID = "b20a"
 
 # For testing using odometry, will not be used in the actual setting 
 TEST_MODE = False

@@ -7,6 +7,7 @@ from collections import deque
 from math import floor
 import pdb
 import copy
+import json
 
 class Waypoint():
     
@@ -112,7 +113,8 @@ class Waypoint():
     
     def get_path(self):
         if self.curr_path == None and self.next_path == None:
-            self.find_next(self.curr_robot)
+            
+            self.find_next(self.coord_to_map(self.curr_robot))
 
         path = self.curr_path
         self.curr_path = self.next_path
@@ -125,7 +127,6 @@ class Waypoint():
         next_block = None
         curr_path_to_block = []
         curr_path_to_base = []
-        
         for candidate in self.curr["construction_material"].values():
             candidate_path_to_block = self.find_path(start_p, candidate)
             candidate_path_to_base = self.find_path(candidate, self.base[0])
@@ -133,6 +134,7 @@ class Waypoint():
             simp_cand_path_to_base = self.simplify_path(candidate_path_to_base)
             candidate_dist = self.calc_path_dist(simp_cand_path_to_block)
             candidate_dist += self.calc_path_dist(simp_cand_path_to_base)
+
 
             if (self.board[candidate.y][candidate.x] == 2):     # is superblock
                 candidate_dist /= 2
