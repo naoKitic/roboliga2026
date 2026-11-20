@@ -103,10 +103,12 @@ speed_right = 0
 
 board = Waypoint()
 
+
 medium_motor.on_for_rotations(speed=-25, rotations=0.21)
+sleep(1)
 
 while not touch_sensor.is_pressed:
-    medium_motor.on_for_rotations(speed=10, rotations=0.1)
+    medium_motor.on_for_rotations(speed=20, rotations=0.2)
     sleep(0.5)
     
 
@@ -235,10 +237,16 @@ try:
 
     left_motor.stop(stop_action="brake")
     right_motor.stop(stop_action="brake")
+        
+    medium_motor.stop_action = "coast"
+    medium_motor.off()
     
 except Exception as err:
     print(str(err))
     medium_motor.on_for_rotations(speed=50, rotations=0.2)
-
+            
+    medium_motor.stop_action = "coast"
+    medium_motor.off()
+    
     left_motor.stop(stop_action="brake")
     right_motor.stop(stop_action="brake")
