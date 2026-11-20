@@ -207,9 +207,14 @@ class TestWithFindPathAndUpdate(unittest.TestCase):
     def test_update_marks_trees_and_simplify_avoids_them(self):
         wp = Waypoint()
         # Tree around world coords (850, 850) -> cell (1, 1)
+        # update() takes the whole game_state (robots + objects)
+        from config import ROBOT_ID
         wp.update({
-            "construction_material": {},
-            "trees": {"t1": {"id": "t1", "type": "cherry", "position": {"x": 850, "y": 850}}},
+            "robots": {ROBOT_ID: {"position": {"x": 300, "y": 300}, "dir": 0}},
+            "objects": {
+                "construction_material": {},
+                "trees": {"t1": {"id": "t1", "type": "cherry", "position": {"x": 850, "y": 850}}},
+            },
         })
         self.assertEqual(wp.board[1][1], -2)
         path = make_path((0, 0), (1, 0), (2, 0), (2, 1), (2, 2))

@@ -232,7 +232,38 @@ class Waypoint():
                 queue.append(next_point)
 
         return None
-        
+
+
+    def cells_between(self, a: Point, b: Point):
+        """
+        Cells the robot goes over between a and b (a and b not included):
+        at every column between them, the row below and above the line;
+        at every row between them, the column left and right of the line.
+        """
+        cells = set()
+
+        # Columns between a and b
+        (x0, y0), (x1, y1) = (a.x, a.y), (b.x, b.y)
+        if x0 > x1:
+            x0, y0, x1, y1 = x1, y1, x0, y0
+        dx, dy = x1 - x0, y1 - y0
+        for x in range(x0 + 1, x1):
+            num = y0 * dx + dy * (x - x0)      # line's y here = num / dx
+            cells.add((x, num // dx))          # row below (floor)
+            cells.add((x, -(-num // dx)))      # row above (ceil)
+
+        # Rows between a and b
+        (x0, y0), (x1, y1) = (a.x, a.y), (b.x, b.y)
+        if y0 > y1:
+            x0, y0, x1, y1 = x1, y1, x0, y0
+        dx, dy = x1 - x0, y1 - y0
+        for y in range(y0 + 1, y1):
+            num = x0 * dy + dx * (y - y0)      # line's x here = num / dy
+            cells.add((num // dy, y))          # column left (floor)
+            cells.add((-(-num // dy), y))      # column right (ceil)
+
+        return cells
+    
     def line_of_sight(self, a: Point, b: Point):
         """
         True if the straight segment from the centre of cell a to the centre
@@ -274,6 +305,9 @@ class Waypoint():
             if self._is_obstacle(x, y):
                 return False
 
+        for x, y in self._cells_between(a, b):
+            if self._is_obstacle(x, y):
+                return False
         return True
 
     def simplify_path(self, path, allow_diagonals=True):
