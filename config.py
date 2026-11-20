@@ -24,7 +24,7 @@ CELL_HEIGHT = 10
 # ~ PID_TURN_INT_MAX = 100
 
 # Obračanje na mestu in zavijanje med vožnjo naravnost
-PID_TURN_KP = -3.0
+PID_TURN_KP = -2.0
 PID_TURN_KI = -0.5
 PID_TURN_KD = 0.0
 PID_TURN_INT_MAX = 100

@@ -156,7 +156,6 @@ try:
         left_motor.run_forever(speed_sp=speed_left)
         right_motor.run_forever(speed_sp=speed_right)
     
-   
         while not arrived and not btn.down:
 
             game_state = conn.request()
@@ -182,14 +181,14 @@ try:
             game_paused = game_state['game_paused']
             time_left = game_state['time_left']
             
-            if time_left < 0 or IGNORE_TIMER:
+            if time_left < 0 or not IGNORE_TIMER:
                 break
             
             if abs(curr.x - target.x) <= TOLERANCE and abs(curr.y - target.y) <= TOLERANCE:
                 print(f"Arrived at ({target.x},{target.y})!")
                 state = State.LOAD_NEXT
                 
-            if game_on on (not game_paused or IGNORE_PAUSE):
+            if game_on or (not game_paused or IGNORE_PAUSE):
                 if state == State.LOAD_NEXT:
                     target_idx += 1
                     if target_idx >= len(targets):
