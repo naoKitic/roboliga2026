@@ -14,7 +14,7 @@ class Waypoint():
         # On init create a 2D binary table which is a graph that represents
         # the board state
         self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
-        self.base = {Point(6, 1), Point(6, 2)}
+        self.base = [Point({ 'x' : 6, 'y': 1}), Point({'x' : 6, 'y' : 2})]
         self.prev = {
             'construction_material' : {},
             'trees' : {},
@@ -110,13 +110,14 @@ class Waypoint():
         min = 999
         next_block = None
         next_path = []
-        for candidate in self.curr["construction_material"]:
+        
+        for candidate in self.curr["construction_material"].values():
             candidate_path = self.find_path(start_p, candidate)
-            candidate_path += self.find_path(candidate, self.base)
+            candidate_path += self.find_path(candidate, self.base[0])
             simp_cand_path = self.simplify_path(candidate_path)
             candidate_dist = self.calc_path_dist(simp_cand_path)
 
-            if (self.board[candidate.x, candidate.y] == 2):     # is superblock
+            if (self.board[candidate.y][candidate.x] == 2):     # is superblock
                 candidate_dist /= 2
             if candidate_dist < min:
                 min = candidate_dist
