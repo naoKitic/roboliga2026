@@ -7,6 +7,7 @@ from collections import deque
 from math import floor
 import pdb
 import copy
+import json
 
 class Waypoint():
     
@@ -14,7 +15,7 @@ class Waypoint():
         # On init create a 2D binary table which is a graph that represents
         # the board state
         self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
-        self.base = {Point(6, 1), Point(6, 2)}
+        self.base = [Point({ 'x' : 6, 'y': 1}), Point({'x' : 6, 'y' : 2})]
         self.prev = {
             'construction_material' : {},
             'trees' : {},
@@ -23,14 +24,22 @@ class Waypoint():
             'construction_material' : {},
             'trees' : {}
         }
+        self.curr_robot = None
         
-        self.curr_path = []
+        self.curr_robot = None
+
+        self.curr_path = None
+        self.next_path = None
+        self.OBSTACLES = (-1, -2)
         
     def __str__(self):
         for i in range(len(self.board[0])):
             for j in range(len(self.board)):
                 print(self.board[j][i], end="")
             print()
+    
+    def _is_obstacle(self, x, y):
+        return self.board[y][x] in self.OBSTACLES
             
     def coord_to_map(self, coord):
         x = floor((coord.x - 100) / 500 + 0.1)
@@ -49,8 +58,9 @@ class Waypoint():
     def update(self, new):
         self.prev = copy.deepcopy(self.curr)
         self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
+        self.curr_robot = Point(new['robots'][ROBOT_ID]['position'])
 
-        for key, blocks in new.items():
+        for key, blocks in new['objects'].items():
             
             for block in blocks.values():
                 if key == 'construction_material':
@@ -101,24 +111,71 @@ class Waypoint():
                 return False
 
         return True
+
     
-    def find_next_block(self, start_p: Point):
+    def get_path(self):
+        if self.curr_path == None and self.next_path == None:
+            self.find_next(self.coord_to_map(self.curr_robot))
+
+        path = self.curr_path
+        self.curr_path = self.next_path
+        self.next_path = None
+        return path
+
+    
+    def find_next(self, start_p: Point):
         min = 999
         next_block = None
-        next_path = []
-        for candidate in self.curr["construction_material"]:
-            candidate_path = self.find_path(start_p, candidate)
-            candidate_dist = len(candidate_path)
-            candidate_dist += len(self.find_path(candidate, self.base)) # dist there and to base
-            if (self.board[candidate.x, candidate.y] == 2):     # is superblock
+        curr_path_to_block = None
+        curr_path_to_base = None
+        
+
+        for candidate in self.curr["construction_material"].values():
+            candidate_path_to_block = self.find_path(start_p, candidate)
+            candidate_path_to_base = self.find_path(candidate, self.base[0])
+            if candidate_path_to_block is None or candidate_path_to_base is None:
+                continue # ignore unreachable
+            simp_cand_path_to_block = self.simplify_path(candidate_path_to_block)
+            simp_cand_path_to_base = self.simplify_path(candidate_path_to_base)
+            candidate_dist = self.calc_path_dist(simp_cand_path_to_block)
+            candidate_dist += self.calc_path_dist(simp_cand_path_to_base)
+
+
+            if (self.board[candidate.y][candidate.x] == 2):     # is superblock
                 candidate_dist /= 2
             if candidate_dist < min:
                 min = candidate_dist
                 next_block = candidate
-                next_path = candidate_path
+                curr_path_to_block = simp_cand_path_to_block
+                curr_path_to_base = simp_cand_path_to_base
+    
+        self.curr_path = curr_path_to_block
+        self.next_path = curr_path_to_base
+        return next_block
 
-        self.curr_path = candidate_path
-        return (next_block, candidate_path)
+    def calc_path_dist(self, simp_cand_path): 
+        start = True
+        dist = len(simp_cand_path)
+        prev_target = simp_cand_path[0]
+        for target in simp_cand_path:
+            if start:
+                start = False
+                continue
+
+            # compare prev_target and target
+            diff_y = abs(target.y - prev_target.y)
+            diff_x = abs(target.x - prev_target.x)
+            if (diff_x >= 2 and diff_y == 0):
+                dist += 0.5 * (diff_x - 1)
+            elif (diff_x == 0 and diff_y >= 2):
+                dist += 0.5 * (diff_y - 1)
+            elif (diff_x >= 1 and diff_y >= 1):
+                dist += 0.5 * (diff_y + diff_x - 1)
+
+            prev_target = target
+
+        return dist
+            
 
 
 
@@ -136,7 +193,7 @@ class Waypoint():
         end = (end_p.x, end_p.y)
 
         for x, y in (start, end):
-            if not (0 <= x < cols and 0 <= y < rows) or self.board[y][x] == 1:
+            if not (0 <= x < cols and 0 <= y < rows) or self.board[y][x] in self.OBSTACLES:
                 return None
 
         queue = deque([start])
@@ -164,7 +221,7 @@ class Waypoint():
                 next_point = (new_x, new_y)
                 if not (0 <= new_x < cols and 0 <= new_y < rows):
                     continue
-                if self.board[new_y][new_x] == 1:
+                if self.board[new_y][new_x] in self.OBSTACLES:
                     continue
                 if next_point in visited:
                     continue
@@ -175,8 +232,148 @@ class Waypoint():
                 queue.append(next_point)
 
         return None
-        
-            
 
 
+    def cells_between(self, a: Point, b: Point):
+        """
+        Cells the robot goes over between a and b (a and b not included):
+        at every column between them, the row below and above the line;
+        at every row between them, the column left and right of the line.
+        """
+        cells = set()
+
+        # Columns between a and b
+        (x0, y0), (x1, y1) = (a.x, a.y), (b.x, b.y)
+        if x0 > x1:
+            x0, y0, x1, y1 = x1, y1, x0, y0
+        dx, dy = x1 - x0, y1 - y0
+        for x in range(x0 + 1, x1):
+            num = y0 * dx + dy * (x - x0)      # line's y here = num / dx
+            cells.add((x, num // dx))          # row below (floor)
+            cells.add((x, -(-num // dx)))      # row above (ceil)
+
+        # Rows between a and b
+        (x0, y0), (x1, y1) = (a.x, a.y), (b.x, b.y)
+        if y0 > y1:
+            x0, y0, x1, y1 = x1, y1, x0, y0
+        dx, dy = x1 - x0, y1 - y0
+        for y in range(y0 + 1, y1):
+            num = x0 * dy + dx * (y - y0)      # line's x here = num / dy
+            cells.add((num // dy, y))          # column left (floor)
+            cells.add((-(-num // dy), y))      # column right (ceil)
+
+        return cells
+    
+    def line_of_sight(self, a: Point, b: Point):
+        """
+        True if the straight segment from the centre of cell a to the centre
+        of cell b touches no obstacle cell. Every cell the segment passes
+        through is checked. If the segment passes exactly through a grid
+        corner, both neighbouring cells must be free, so the robot never
+        squeezes diagonally between two obstacles.
+        """
+        x, y = a.x, a.y
+        dx = abs(b.x - a.x)
+        dy = abs(b.y - a.y)
+        sx = 1 if b.x > a.x else -1
+        sy = 1 if b.y > a.y else -1
+
+        if self._is_obstacle(x, y):
+            return False
+
+        ix = iy = 0
+        while ix < dx or iy < dy:
+            # Which border comes next: vertical (step x) or horizontal (step y)?
+            # Compares (0.5 + ix) / dx with (0.5 + iy) / dy without using floats.
+            decision = (1 + 2 * ix) * dy - (1 + 2 * iy) * dx
+
+            if decision == 0:
+                # Passes exactly through a corner: both side cells must be free
+                if self._is_obstacle(x + sx, y) or self._is_obstacle(x, y + sy):
+                    return False
+                x += sx
+                y += sy
+                ix += 1
+                iy += 1
+            elif decision < 0:
+                x += sx
+                ix += 1
+            else:
+                y += sy
+                iy += 1
+
+            if self._is_obstacle(x, y):
+                return False
+
+        for x, y in self._cells_between(a, b):
+            if self._is_obstacle(x, y):
+                return False
+        return True
+
+    def simplify_path(self, path, allow_diagonals=True):
+        if path is None or len(path) <= 2:
+            return path
+
+        # Mode 1: keep only the nodes where the direction changes
+        if not allow_diagonals:
+            result = [path[0]]
+            for i in range(1, len(path) - 1):
+                prev, curr, nxt = path[i - 1], path[i], path[i + 1]
+                if (curr.x - prev.x, curr.y - prev.y) != (nxt.x - curr.x, nxt.y - curr.y):
+                    result.append(curr)
+            result.append(path[-1])
+            return result
+
+        # Mode 2: shortcuts + cutting corners diagonally
+        result = [path[0]]
+        anchor = 0
+        last = len(path) - 1
+
+        while anchor < last:
+            # 1) Furthest point we can drive to straight from the anchor
+            corner = anchor + 1
+            for j in range(last, anchor + 1, -1):
+                if self.line_of_sight(path[anchor], path[j]):
+                    corner = j
+                    break
+
+            if corner == last:
+                result.append(path[last])
+                break
+
+            # 2) We'd have to stop at `corner` and turn. Walk along the run,
+            #    starting right after the anchor, and check if from that node
+            #    a diagonal past the corner is possible. First one that works wins.
+            cut = None
+            for k in range(anchor + 1, corner):
+                if not self.line_of_sight(path[anchor], path[k]):
+                    continue
+                for t in range(last, corner, -1):          # furthest target first
+                    if self.line_of_sight(path[k], path[t]):
+                        cut = (k, t)
+                        break
+                if cut:
+                    break
+
+            # 3) Only take the diagonal if it reaches at least as far as
+            #    turning at the corner would, so it never adds an extra stop
+            if cut:
+                after_corner = corner + 1
+                for j in range(last, corner + 1, -1):
+                    if self.line_of_sight(path[corner], path[j]):
+                        after_corner = j
+                        break
+                if cut[1] < after_corner:
+                    cut = None
+
+            if cut:
+                k, t = cut
+                result.append(path[k])       # drive straight to k ...
+                result.append(path[t])       # ... then diagonally past the corner
+                anchor = t
+            else:
+                result.append(path[corner])  # no diagonal possible: normal turn
+                anchor = corner
+
+        return result
     
