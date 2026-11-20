@@ -122,8 +122,9 @@ try:
     start_raw = Point({'x' : game_state['robots'][ROBOT_ID]['position']['x'], 'y' : game_state['robots'][ROBOT_ID]['position']['y']})
     start = board.coord_to_map(start_raw)
 
-    for _ in range(4):
+    for i in range(4):
         targets = board.get_path()
+        
         targets_raw = []
 
         for target in targets:
@@ -136,6 +137,7 @@ try:
 
         arrived = False
         while not arrived and not btn.down:
+
             game_state = conn.request()
             
             if state != state_old:
