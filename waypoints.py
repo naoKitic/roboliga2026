@@ -47,6 +47,8 @@ class Waypoint():
     # Loop through 
     def update(self, new):
         self.prev = copy.deepcopy(self.curr)
+        self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
+
         for key, blocks in new.items():
             
             for block in blocks.values():
@@ -64,20 +66,22 @@ class Waypoint():
                 curr_block = block["id"] 
                 
                 new_coords = self.coord_to_map(Point({'x' : block["position"]["x"], 'y' : block["position"]["y"]}))
-                if curr_block in self.prev[key]:
-                    curr_point = self.prev[key][curr_block]
-                    prev_coords = curr_point
-                    
-                    if prev_coords.x != new_coords.x or prev_coords.y != new_coords.y:
-                        self.board[prev_coords.y][prev_coords.x] = 0
-                        self.board[new_coords.y][new_coords.x] = curr_val
-                    
-                    self.curr[key][curr_block] = new_coords
                 
-                else:
+               
+                if self.board[new_coords.y][new_coords.x] > 0 and curr_val < 0:
                     self.board[new_coords.y][new_coords.x] = curr_val
-                    self.curr[key][curr_block] = new_coords
+                    # ~ curr_point = self.prev[key][curr_block]
+                    # ~ prev_coords = curr_point
                     
+                    # ~ if prev_coords.x != new_coords.x or prev_coords.y != new_coords.y:
+                        # ~ self.board[prev_coords.y][prev_coords.x] = 0
+                        # ~ self.board[new_coords.y][new_coords.x] = curr_val
+                    
+                elif self.board[new_coords.y][new_coords.x] == 0:
+                    self.board[new_coords.y][new_coords.x] = curr_val
+                
+                self.curr[key][curr_block] = new_coords
+
         
     def is_same_path(self):
         for iblock in self.curr_path:
