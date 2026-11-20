@@ -25,12 +25,16 @@ class Waypoint():
         }
         
         self.curr_path = []
+        self.OBSTACLES = (-1, -2)
         
     def __str__(self):
         for i in range(len(self.board[0])):
             for j in range(len(self.board)):
                 print(self.board[j][i], end="")
             print()
+    
+    def _is_obstacle(self, x, y):
+        return self.board[y][x] in self.OBSTACLES
             
     def coord_to_map(self, coord):
         x = floor((coord.x - 100) / 500 + 0.1)
@@ -48,25 +52,41 @@ class Waypoint():
     # Loop through 
     def update(self, new):
         self.prev = copy.deepcopy(self.curr)
+        self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
+
         for key, blocks in new.items():
+            
             for block in blocks.values():
+                if key == 'construction_material':
+                    if block["type"] == "steel":
+                        curr_val = 2
+                    else:
+                        curr_val = 1
+                else:
+                    if block["type"] == "cherry":
+                        curr_val = -2
+                    else:
+                        curr_val = -1
+                                    
                 curr_block = block["id"] 
                 
                 new_coords = self.coord_to_map(Point({'x' : block["position"]["x"], 'y' : block["position"]["y"]}))
-                if curr_block in self.prev[key]:
-                    curr_point = self.prev[key][curr_block]
-                    prev_coords = curr_point
-                    
-                    if prev_coords.x != new_coords.x or prev_coords.y != new_coords.y:
-                        self.board[prev_coords.y][prev_coords.x] = 0
-                        self.board[new_coords.y][new_coords.x] = 1
-                    
-                    self.curr[key][curr_block] = new_coords
                 
-                else:
-                    self.board[new_coords.y][new_coords.x] = 1
-                    self.curr[key][curr_block] = new_coords
+               
+                if self.board[new_coords.y][new_coords.x] > 0 and curr_val < 0:
+                    self.board[new_coords.y][new_coords.x] = curr_val
+                    # ~ curr_point = self.prev[key][curr_block]
+                    # ~ prev_coords = curr_point
                     
+                    # ~ if prev_coords.x != new_coords.x or prev_coords.y != new_coords.y:
+                        # ~ self.board[prev_coords.y][prev_coords.x] = 0
+                        # ~ self.board[new_coords.y][new_coords.x] = curr_val
+                    
+                elif self.board[new_coords.y][new_coords.x] == 0:
+                    self.board[new_coords.y][new_coords.x] = curr_val
+                
+                self.curr[key][curr_block] = new_coords
+
         
     def is_same_path(self):
         for iblock in self.curr_path:
@@ -146,7 +166,7 @@ class Waypoint():
         end = (end_p.x, end_p.y)
 
         for x, y in (start, end):
-            if not (0 <= x < cols and 0 <= y < rows) or self.board[y][x] == 1:
+            if not (0 <= x < cols and 0 <= y < rows) or self.board[y][x] in self.OBSTACLES:
                 return None
 
         queue = deque([start])
@@ -174,7 +194,7 @@ class Waypoint():
                 next_point = (new_x, new_y)
                 if not (0 <= new_x < cols and 0 <= new_y < rows):
                     continue
-                if self.board[new_y][new_x] == 1:
+                if self.board[new_y][new_x] in self.OBSTACLES:
                     continue
                 if next_point in visited:
                     continue
@@ -186,7 +206,80 @@ class Waypoint():
 
         return None
         
-            
+    def line_of_sight(self, a: Point, b: Point):
+        """
+        True if the straight segment from the centre of cell a to the centre
+        of cell b touches no obstacle cell. Every cell the segment passes
+        through is checked. If the segment passes exactly through a grid
+        corner, both neighbouring cells must be free, so the robot never
+        squeezes diagonally between two obstacles.
+        """
+        x, y = a.x, a.y
+        dx = abs(b.x - a.x)
+        dy = abs(b.y - a.y)
+        sx = 1 if b.x > a.x else -1
+        sy = 1 if b.y > a.y else -1
 
+        if self._is_obstacle(x, y):
+            return False
 
+        ix = iy = 0
+        while ix < dx or iy < dy:
+            # Which border comes next: vertical (step x) or horizontal (step y)?
+            # Compares (0.5 + ix) / dx with (0.5 + iy) / dy without using floats.
+            decision = (1 + 2 * ix) * dy - (1 + 2 * iy) * dx
+
+            if decision == 0:
+                # Passes exactly through a corner: both side cells must be free
+                if self._is_obstacle(x + sx, y) or self._is_obstacle(x, y + sy):
+                    return False
+                x += sx
+                y += sy
+                ix += 1
+                iy += 1
+            elif decision < 0:
+                x += sx
+                ix += 1
+            else:
+                y += sy
+                iy += 1
+
+            if self._is_obstacle(x, y):
+                return False
+
+        return True
+
+    def simplify_path(self, path, allow_diagonals=True):
+        if path is None or len(path) <= 2:
+            return path
+
+        # Mode 1: keep only the nodes where the direction changes
+        if not allow_diagonals:
+            result = [path[0]]
+            for i in range(1, len(path) - 1):
+                prev, curr, nxt = path[i - 1], path[i], path[i + 1]
+                dir_in = (curr.x - prev.x, curr.y - prev.y)
+                dir_out = (nxt.x - curr.x, nxt.y - curr.y)
+                if dir_in != dir_out:
+                    result.append(curr)
+            result.append(path[-1])
+            return result
+
+        # Mode 2: from each kept node, jump to the furthest node in line of sight
+        result = [path[0]]
+        anchor = 0
+        last = len(path) - 1
+
+        while anchor < last:
+            nxt = anchor + 1  # the next node is always reachable (BFS step)
+            # Check from the far end backwards. Visibility isn't monotonic,
+            # so stopping at the first blocked node could miss a better shortcut.
+            for j in range(last, anchor + 1, -1):
+                if self.line_of_sight(path[anchor], path[j]):
+                    nxt = j
+                    break
+            result.append(path[nxt])
+            anchor = nxt
+
+        return result
     
