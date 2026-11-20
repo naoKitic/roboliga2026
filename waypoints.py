@@ -23,7 +23,7 @@ class Waypoint():
             'construction_material' : {},
             'trees' : {}
         }
-
+        
         self.curr_robot = None
 
         self.curr_path = None
