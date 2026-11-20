@@ -3,10 +3,13 @@
 
 from ev3dev2.sensor.lego import ColorSensor
 from ev3dev2.motor import LargeMotor
+from ev3dev2.sensor.lego import TouchSensor
 from ev3dev2.motor import MediumMotor
 from ev3dev2.sound import Sound
 from ev3dev2.button import Button
 from ev3dev2.motor import OUTPUT_B, OUTPUT_C, OUTPUT_A, OUTPUT_D
+from ev3dev2.sensor import INPUT_1
+
 
 from pid import *
 from util_classes import *
@@ -93,11 +96,17 @@ left_motor = LargeMotor(MOTOR_LEFT_PORT)
 right_motor = LargeMotor(MOTOR_RIGHT_PORT)
 
 medium_motor = MediumMotor(OUTPUT_D)
+touch_sensor = TouchSensor(INPUT_1)
 
 speed_left = 0
 speed_right = 0
 
 board = Waypoint(board_width=200, board_height=100)
+
+while not touch_sensor.is_pressed:
+    medium_motor.on_for_rotations(speed=20, rotations=0.2)
+    sleep(0.5)
+    
 
 #### MAIN LOOP #########################################################
 # ~ for point in targets:
@@ -112,7 +121,7 @@ try:
     left_motor.run_forever(speed_sp=speed_left)
     right_motor.run_forever(speed_sp=speed_right)
     
-    medium_motor.on_for_rotations(speed=-50, rotations=0.21)
+    medium_motor.on_for_rotations(speed=-25, rotations=0.21)
     sleep(1)
 
     medium_motor.stop()
@@ -223,10 +232,16 @@ try:
 
     left_motor.stop(stop_action="brake")
     right_motor.stop(stop_action="brake")
+        
+    medium_motor.stop_action = "coast"
+    medium_motor.off()
     
 except Exception as err:
     print(str(err))
     medium_motor.on_for_rotations(speed=50, rotations=0.2)
-
+            
+    medium_motor.stop_action = "coast"
+    medium_motor.off()
+    
     left_motor.stop(stop_action="brake")
     right_motor.stop(stop_action="brake")
