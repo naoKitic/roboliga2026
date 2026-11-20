@@ -103,10 +103,6 @@ speed_right = 0
 
 board = Waypoint()
 
-
-medium_motor.on_for_rotations(speed=-25, rotations=0.21)
-sleep(1)
-
 while not touch_sensor.is_pressed:
     medium_motor.on_for_rotations(speed=20, rotations=0.2)
     sleep(0.5)
