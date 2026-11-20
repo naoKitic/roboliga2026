@@ -97,7 +97,7 @@ medium_motor = MediumMotor(OUTPUT_D)
 speed_left = 0
 speed_right = 0
 
-board = Waypoint(board_width=200, board_height=100)
+board = Waypoint()
 
 #### MAIN LOOP #########################################################
 # ~ for point in targets:
@@ -121,16 +121,17 @@ try:
     
     start_raw = Point({'x' : game_state['robots'][ROBOT_ID]['position']['x'], 'y' : game_state['robots'][ROBOT_ID]['position']['y']})
     start = board.coord_to_map(start_raw)
-    targets_raw = board.find_path(start, Point({'x' : 4, 'y' : 3}))
-    
-    for point in targets_raw:
-        target = board.map_to_coord(point)
-        targets.append(target)
-        print(str(point.x) + ", " + str(point.y))
+    (target_block, targets) = board.find_next(start)
+    targets_raw = []
+
+    for target in targets:
+        target_raw = board.map_to_coord(target)
+        targets_raw.append(target_raw)
+        print(str(target_raw.x) + ", " + str(target_raw.y))
         
     
     
-    target = targets[1]
+    target = targets_raw[1]
     while not arrived and not btn.down:
         game_state = conn.request()
         

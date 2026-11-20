@@ -10,10 +10,11 @@ import copy
 
 class Waypoint():
     
-    def __init__(self, board_width=BOARD_WIDTH, board_height=BOARD_HEIGHT):
+    def __init__(self):
         # On init create a 2D binary table which is a graph that represents
         # the board state
         self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
+        self.base = {Point(6, 1), Point(6, 2)}
         self.prev = {
             'construction_material' : {},
             'trees' : {},
@@ -101,6 +102,26 @@ class Waypoint():
 
         return True
     
+    def find_next_block(self, start_p: Point) -> Point:
+        min = 999
+        next_block = None
+        next_path = []
+        for candidate in self.curr["construction_material"]:
+            candidate_path = self.find_path(start_p, candidate)
+            candidate_dist = len(candidate_path)
+            candidate_dist += len(self.find_path(candidate, self.base)) # dist there and to base
+            if (self.board[candidate.x, candidate.y] == 2):     # is superblock
+                candidate_dist /= 2
+            if candidate_dist < min:
+                min = candidate_dist
+                next_block = candidate
+                next_path = candidate_path
+
+        self.curr_path = candidate_path
+        return next_block
+
+
+
     def find_path(self, start_p: Point, end_p: Point):
         rows = len(self.board)
         cols = len(self.board[0])
