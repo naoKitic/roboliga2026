@@ -102,7 +102,7 @@ class Waypoint():
 
         return True
     
-    def find_next(self, start_p: Point):
+    def find_next_block(self, start_p: Point):
         min = 999
         next_block = None
         next_path = []
@@ -118,7 +118,7 @@ class Waypoint():
                 next_path = candidate_path
 
         self.curr_path = candidate_path
-        return (next_block, self.curr_path)
+        return (next_block, candidate_path)
 
 
 
