@@ -86,14 +86,16 @@ class Waypoint():
 
         return True
     
-    def find_next_block(self, start_p: Point):
+    def find_next(self, start_p: Point):
         min = 999
         next_block = None
         next_path = []
         for candidate in self.curr["construction_material"]:
             candidate_path = self.find_path(start_p, candidate)
-            candidate_dist = len(candidate_path)
-            candidate_dist += len(self.find_path(candidate, self.base)) # dist there and to base
+            candidate_path += self.find_path(candidate, self.base)
+            simp_cand_path = self.simplify_path(candidate_path)
+            candidate_dist = self.calc_path_dist(simp_cand_path)
+
             if (self.board[candidate.x, candidate.y] == 2):     # is superblock
                 candidate_dist /= 2
             if candidate_dist < min:
@@ -101,8 +103,32 @@ class Waypoint():
                 next_block = candidate
                 next_path = candidate_path
 
-        self.curr_path = candidate_path
-        return (next_block, candidate_path)
+        self.curr_path = next_path
+        return (next_block, next_path)
+
+    def calc_path_dist(self, simp_cand_path): 
+        start = True
+        dist = len(simp_cand_path)
+        prev_target = simp_cand_path[0]
+        for target in simp_cand_path:
+            if start:
+                start = False
+                continue
+
+            # compare prev_target and target
+            diff_y = abs(target.y - prev_target.y)
+            diff_x = abs(target.x - prev_target.x)
+            if (diff_x >= 2 and diff_y == 0):
+                dist += 0.5 * (diff_x - 1)
+            elif (diff_x == 0 and diff_y >= 2):
+                dist += 0.5 * (diff_y - 1)
+            elif (diff_x >= 1 and diff_y >= 1):
+                dist += 0.5 * (diff_y + diff_x - 1)
+
+            prev_target = target
+
+        return dist
+            
 
 
 
