@@ -122,7 +122,7 @@ try:
     start_raw = Point({'x' : game_state['robots'][ROBOT_ID]['position']['x'], 'y' : game_state['robots'][ROBOT_ID]['position']['y']})
     start = board.coord_to_map(start_raw)
 
-    (target_block, targets) = board.find_next(start)
+    targets = board.get_path()
     targets_raw = []
 
     for target in targets:
