@@ -122,7 +122,7 @@ class Waypoint():
             if candidate_dist < min:
                 min = candidate_dist
                 next_block = candidate
-                next_path = candidate_path
+                next_path = simp_cand_path
 
         self.curr_path = next_path
         return (next_block, next_path)

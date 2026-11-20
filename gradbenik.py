@@ -129,8 +129,9 @@ try:
         target_raw = board.map_to_coord(target)
         targets_raw.append(target_raw)
         print(str(target_raw.x) + ", " + str(target_raw.y))
-    
-    target = targets_raw[1]
+
+    targets = targets_raw
+    target = targets[1]
     while not arrived and not btn.down:
         game_state = conn.request()
         
