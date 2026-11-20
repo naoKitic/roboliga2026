@@ -114,7 +114,11 @@ class Waypoint():
         for candidate in self.curr["construction_material"].values():
             candidate_path = self.find_path(start_p, candidate)
             candidate_path += self.find_path(candidate, self.base[0])
+            print(------)
+            print(candidate_path)
+            print(---)
             simp_cand_path = self.simplify_path(candidate_path)
+            print(simp_cand_path)
             candidate_dist = self.calc_path_dist(simp_cand_path)
 
             if (self.board[candidate.y][candidate.x] == 2):     # is superblock
