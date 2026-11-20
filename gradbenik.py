@@ -123,6 +123,10 @@ try:
     start = board.coord_to_map(start_raw)
     targets_raw = board.find_path(start, Point({'x' : 4, 'y' : 3}))
     targets_raw_optimised = board.simplify_path(targets_raw)
+
+    print("raw path:", [(p.x, p.y) for p in targets_raw])
+    print("optimised:", [(p.x, p.y) for p in targets_raw_optimised])
+    print("start->end visible:", board.line_of_sight(targets_raw[0], targets_raw[-1]))
     
     for point in targets_raw_optimised:
         target = board.map_to_coord(point)
