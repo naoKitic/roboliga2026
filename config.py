@@ -52,3 +52,6 @@ WHEEL_DIAMETER_CM = 2.5 # diameter of the wheel
 TRACK_WIDTH_CM = 9.5 # distance between wheels 
 BOARD_WIDTH = 3500
 BOARD_HEIGHT = 2500
+
+IGNORE_PAUSE = True
+IGNORE_TIMER = True
