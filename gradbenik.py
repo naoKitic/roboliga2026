@@ -138,12 +138,24 @@ try:
         for target in targets:
             target_raw = board.map_to_coord(target)
             targets_raw.append(target_raw)
-            print(str(target_raw.x) + ", " + str(target_raw.y))
+            
+            targets_coords = board.coord_to_map(target_raw)
+            
+            print(str(targets_coords.x) + ", " + str(targets_coords.y))
 
         targets = targets_raw
         target = targets[1]
-
-        arrived = False
+                
+        target_idx = 1
+        state = State.FORWARD
+        state_old = State.IDLE
+        
+        arrived = False        
+        
+        left_motor.run_forever(speed_sp=speed_left)
+        right_motor.run_forever(speed_sp=speed_right)
+    
+   
         while not arrived and not btn.down:
 
             game_state = conn.request()
@@ -232,6 +244,10 @@ try:
 
                 print(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
             sleep(0.1)
+            
+        left_motor.stop(stop_action="brake")
+        right_motor.stop(stop_action="brake")
+
     medium_motor.on_for_rotations(speed=50, rotations=0.21)
 
     left_motor.stop(stop_action="brake")
