@@ -127,8 +127,7 @@ class Waypoint():
         min = 999
         next_block = None
         curr_path_to_block = None
-        curr_path_to_base = None
-        
+        curr_path_to_base = None        
 
         for candidate in self.curr["construction_material"].values():
             candidate_path_to_block = self.find_path(start_p, candidate)
@@ -140,7 +139,6 @@ class Waypoint():
             candidate_dist = self.calc_path_dist(simp_cand_path_to_block)
             candidate_dist += self.calc_path_dist(simp_cand_path_to_base)
 
-
             if (self.board[candidate.y][candidate.x] == 2):     # is superblock
                 candidate_dist /= 2
             if candidate_dist < min:
@@ -148,11 +146,10 @@ class Waypoint():
                 next_block = candidate
                 curr_path_to_block = simp_cand_path_to_block
                 curr_path_to_base = simp_cand_path_to_base
-                curr_block = candidate
     
         self.curr_path = curr_path_to_block
         self.next_path = curr_path_to_base
-        self.curr_block = curr_block
+        self.curr_block = next_block
         return next_block
 
     def calc_path_dist(self, simp_cand_path): 
