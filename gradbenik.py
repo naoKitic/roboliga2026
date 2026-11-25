@@ -1,26 +1,69 @@
 #!/home/robot/roboliga/bin/python
 # -*- coding: utf-8 -*-
 
-from ev3dev2.sensor.lego import ColorSensor
-from ev3dev2.motor import LargeMotor
+from ev3dev2.motor import LargeMotor, MediumMotor
 from ev3dev2.sensor.lego import TouchSensor
-from ev3dev2.motor import MediumMotor
-from ev3dev2.sound import Sound
 from ev3dev2.button import Button
 from ev3dev2.motor import OUTPUT_B, OUTPUT_C, OUTPUT_A, OUTPUT_D
 from ev3dev2.sensor import INPUT_1
 
 
-from pid import *
-from util_classes import *
-from odometry import *
-from connection import *
+from pid import PID
+from util_classes import Point, State
+from odometry import RobotOdometry
+from connection import Connection
 from config import *
 import math
-from time import sleep, time
-from waypoints import *
+from time import sleep
+from waypoints import Waypoint
+import traceback
 
 #### HELPER FUNCTIONS ##################################################
+
+def request_state(conn):
+    for _ in range(600):
+        try:
+            state = conn.request()
+        except Exception as err:
+            print("Connections error, retrying...", err)
+            sleep(0.1)
+            continue
+
+        if state == -1:
+            print("Connections error, retrying... (-1)")
+            sleep(0.1)
+            continue
+        else:
+            return state
+
+        check_button(btn)
+
+def check_game_on(game_state):
+    game_on = game_state['game_on']
+    if not game_on: 
+        raise Exception("Game state off")
+            
+def check_game_time(game_state):
+    time_left = game_state['time_left']
+    if time_left <= 0 and not IGNORE_TIMER:
+        raise Exception("Time ran out")
+
+def check_robot(game_state):
+    if ROBOT_ID not in game_state['robots']:
+        raise Exception("Robot not found")
+
+
+def check_button():
+    if btn.down: 
+        raise Exception("Button pressed")
+
+def check_game_pause(game_state):
+    while game_state['game_paused'] and not IGNORE_PAUSE:
+        game_state = request_state(conn)
+        check_game_on(game_state)
+        check_button(btn)
+        sleep(0.1)
+
 
 def get_angle(p1, a1, p2) -> float:
     """
@@ -31,15 +74,8 @@ def get_angle(p1, a1, p2) -> float:
         a = math.degrees(math.atan2(p2.x - p1.x, p2.y-p1.y))
     else:
         a = math.degrees(math.atan2(p2.y-p1.y, p2.x - p1.x))
-    a_rel = a - a1
-    if abs(a_rel) > 180:
-        if a_rel > 0:
-            a_rel = a_rel - 360
-        else:
-            a_rel = a_rel + 360
 
-    return a_rel
-
+    return (a - a1 + 180) % 360 - 180
 
 def get_distance(p1: Point, p2: Point) -> float:
     """
@@ -96,7 +132,7 @@ print('%.4f s' % (conn.test_delay(num_iters=10)))
 targets = []
 
 target_idx = 1
-state = State.FORWARD
+state = State.TURN
 state_old = State.IDLE
 left_motor = LargeMotor(MOTOR_LEFT_PORT)
 right_motor = LargeMotor(MOTOR_RIGHT_PORT)
@@ -119,76 +155,71 @@ board = Waypoint()
 
 # ~ board.__str__()
 try:
-    game_on = False
+    game_state = request_state(conn)
+    game_on = game_state['game_on']
     while not game_on:
-        game_state = conn.request()
+        game_state = request_state(conn)
         game_on = game_state['game_on']
+        sleep(0.1)
     
     board.update(game_state)
     
     arrived = False
     state_changed = False
     
-    start_raw = Point({'x' : game_state['robots'][ROBOT_ID]['position']['x'], 'y' : game_state['robots'][ROBOT_ID]['position']['y']})
-    start = board.coord_to_map(start_raw)
-
     # Main loop
     while True:
         targets = board.get_path()
         
-        targets_raw = []
-
-        for target in targets:
-            target_raw = board.map_to_coord(target)
-            targets_raw.append(target_raw)
+        if len(targets) >= 2:
+            targets_raw = []
+            for target in targets:
+                target_raw = board.map_to_coord(target)
+                targets_raw.append(target_raw)
             
-            targets_coords = board.coord_to_map(target_raw)
-            
-            print(str(targets_coords.x) + ", " + str(targets_coords.y))
+                if TEST_MODE:
+                    targets_coords = board.coord_to_map(target_raw)
+                    print(str(targets_coords.x) + ", " + str(targets_coords.y))
 
-        targets = targets_raw
+            targets = targets_raw
+        else:
+            pass        # TODO: grapple, same block  --- possible base??
+
         target = targets[1]
         
         target_idx = 1
-        state = State.FORWARD
+        state = State.TURN
         state_old = State.IDLE
         
         arrived = False        
         
+        speed_left = 0
+        speed_right = 0
         left_motor.run_forever(speed_sp=speed_left)
         right_motor.run_forever(speed_sp=speed_right)
 
         # Go to final target
-        while not arrived and not btn.down:
+        while not arrived:
+            
+            game_state = request_state(conn)
+            
+            check_game_on(game_state)
+            check_game_pause(game_state)
+            check_game_time(game_state)
+            check_robot(game_state)
+            check_button()
 
-            game_state = conn.request()
-            
-            if game_state == -1:
-                raise Exception("Napaka v paketu, ponovni poskus ...")
-            
             if state != state_old:
                 state_changed = True
             else:
                 state_changed = False
             state_old = state
-        
+            
+            curr = Point(game_state['robots'][ROBOT_ID]['position'])
+            robot_dir = game_state['robots'][ROBOT_ID]['dir']
+            
+            board.update(game_state)
 
-            if ROBOT_ID in game_state['robots']:    
-                curr = Point(game_state['robots'][ROBOT_ID]['position'])
-                robot_dir = game_state['robots'][ROBOT_ID]['dir']
-                board.update(game_state)
-            else:
-                raise Exception("Robot not found in game state...")
-                
-            game_on = game_state['game_on']
-            if not game_on: 
-                raise Exception("Game state off")
-            game_paused = game_state['game_paused']
-            time_left = game_state['time_left']
-            
-            if time_left < 0 or not IGNORE_TIMER:
-                raise Exception("Time ran out")
-            
             if abs(curr.x - target.x) <= TOLERANCE and abs(curr.y - target.y) <= TOLERANCE:
                 print(f"Arrived at ({target.x},{target.y})!")
                 state = State.LOAD_NEXT
@@ -202,6 +233,7 @@ try:
                     target = targets[target_idx]
                     print(f"Next target is ({target.x},{target.y})")
                     state = State.TURN
+                    continue
                     
             elif state == State.IDLE: 
                 speed_left = 0
@@ -226,9 +258,14 @@ try:
                 if state_changed:
                     PID_frwd_base.reset()
                     PID_frwd_turn.reset()
-                
-                distance = get_distance(curr, target)
+
                 angle = get_angle(curr, robot_dir, target)
+
+                if abs(angle) > ANGLE_TOLERANCE:
+                    state = State.TURN
+                    continue
+
+                distance = get_distance(curr, target)
                 base = PID_frwd_base.update(measurement=distance)
                 turn = PID_frwd_turn.update(measurement=angle)
                 base = min(max(base, -SPEED_BASE_MAX),
@@ -252,30 +289,20 @@ try:
             left_motor.run_forever(speed_sp=speed_left)
             right_motor.run_forever(speed_sp=speed_right)
             
-            angle_to_target = get_angle(curr, robot_dir, target)
-            print(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
-
             if TEST_MODE:
                 angle_to_target = get_angle(curr, robot_dir, target)
-
                 print(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
             sleep(0.1)
                 
         left_motor.stop(stop_action="brake")
         right_motor.stop(stop_action="brake")
 
-
-    left_motor.stop(stop_action="brake")
-    right_motor.stop(stop_action="brake")
-    reset_grapple(touch_sensor, medium_motor)    
-    medium_motor.stop_action = "coast"
-    medium_motor.off()
     
 except BaseException as err:
-    print(str(err))
-    reset_grapple(touch_sensor, medium_motor)    
-    medium_motor.stop_action = "coast"
-    medium_motor.off()
-    
     left_motor.stop(stop_action="brake")
     right_motor.stop(stop_action="brake")
+    medium_motor.stop_action = "coast"
+    medium_motor.off()
+
+    traceback.print_exc()
+    reset_grapple(touch_sensor, medium_motor)    
