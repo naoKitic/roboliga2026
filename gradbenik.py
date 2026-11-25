@@ -119,19 +119,21 @@ board = Waypoint()
 
 # ~ board.__str__()
 try:
-    game_state = conn.request()
+    game_on = False
+    while not game_on:
+        game_state = conn.request()
+        game_on = game_state['game_on']
     
     board.update(game_state)
-    
-    left_motor.run_forever(speed_sp=speed_left)
-    right_motor.run_forever(speed_sp=speed_right)
     
     arrived = False
     state_changed = False
     
     start_raw = Point({'x' : game_state['robots'][ROBOT_ID]['position']['x'], 'y' : game_state['robots'][ROBOT_ID]['position']['y']})
     start = board.coord_to_map(start_raw)
-    for i in range(4):
+
+    # Main loop
+    while True:
         targets = board.get_path()
         
         targets_raw = []
@@ -155,7 +157,8 @@ try:
         
         left_motor.run_forever(speed_sp=speed_left)
         right_motor.run_forever(speed_sp=speed_right)
-    
+
+        # Go to final target
         while not arrived and not btn.down:
 
             game_state = conn.request()
@@ -178,84 +181,85 @@ try:
                 raise Exception("Robot not found in game state...")
                 
             game_on = game_state['game_on']
+            if not game_on: 
+                raise Exception("Game state off")
             game_paused = game_state['game_paused']
             time_left = game_state['time_left']
             
             if time_left < 0 or not IGNORE_TIMER:
-                break
+                raise Exception("Time ran out")
             
             if abs(curr.x - target.x) <= TOLERANCE and abs(curr.y - target.y) <= TOLERANCE:
                 print(f"Arrived at ({target.x},{target.y})!")
                 state = State.LOAD_NEXT
                 
-            if game_on or (not game_paused or IGNORE_PAUSE):
-                if state == State.LOAD_NEXT:
-                    target_idx += 1
-                    if target_idx >= len(targets):
-                        arrived = True
-                        continue
-                    else:
-                        target = targets[target_idx]
-                        print(f"Next target is ({target.x},{target.y})")
-                        state = State.TURN
-                        
-                elif state == State.IDLE: 
-                    speed_left = 0
-                    speed_right = 0
-                    print("Stopped!")
+            if state == State.LOAD_NEXT:
+                target_idx += 1
+                if target_idx >= len(targets):
+                    arrived = True
+                    continue
+                else:
+                    target = targets[target_idx]
+                    print(f"Next target is ({target.x},{target.y})")
+                    state = State.TURN
                     
-                elif state == State.TURN:
-                    if state_changed:
-                        PID_turn.reset()
-                    
-                    angle = get_angle(curr, robot_dir, target)
-                    turn = PID_turn.update(measurement=angle)
-                    
-                    if abs(angle) <= ANGLE_TOLERANCE:
-                        state = State.FORWARD
-                        continue
-                    
-                    speed_left = -turn
-                    speed_right = turn
-                    
-                elif state == State.FORWARD:
-                    if state_changed:
-                        PID_frwd_base.reset()
-                        PID_frwd_turn.reset()
-                    
-                    distance = get_distance(curr, target)
-                    angle = get_angle(curr, robot_dir, target)
-                    base = PID_frwd_base.update(measurement=distance)
-                    turn = PID_frwd_turn.update(measurement=angle)
-                    base = min(max(base, -SPEED_BASE_MAX),
-                                SPEED_BASE_MAX)
-                    speed_right = -base + turn
-                    speed_left = -base - turn
-
-
-                speed_right = round(
-                    min(
-                        max(speed_right, -SPEED_MAX),
-                        SPEED_MAX
-                    )
-                )
-                speed_left = round(
-                    min(
-                        max(speed_left, -SPEED_MAX),
-                        SPEED_MAX
-                    )
-                )
-                left_motor.run_forever(speed_sp=speed_left)
-                right_motor.run_forever(speed_sp=speed_right)
+            elif state == State.IDLE: 
+                speed_left = 0
+                speed_right = 0
+                print("Stopped!")
                 
+            elif state == State.TURN:
+                if state_changed:
+                    PID_turn.reset()
+                
+                angle = get_angle(curr, robot_dir, target)
+                turn = PID_turn.update(measurement=angle)
+                
+                if abs(angle) <= ANGLE_TOLERANCE:
+                    state = State.FORWARD
+                    continue
+                
+                speed_left = -turn
+                speed_right = turn
+                
+            elif state == State.FORWARD:
+                if state_changed:
+                    PID_frwd_base.reset()
+                    PID_frwd_turn.reset()
+                
+                distance = get_distance(curr, target)
+                angle = get_angle(curr, robot_dir, target)
+                base = PID_frwd_base.update(measurement=distance)
+                turn = PID_frwd_turn.update(measurement=angle)
+                base = min(max(base, -SPEED_BASE_MAX),
+                            SPEED_BASE_MAX)
+                speed_right = -base + turn
+                speed_left = -base - turn
+
+
+            speed_right = round(
+                min(
+                    max(speed_right, -SPEED_MAX),
+                    SPEED_MAX
+                )
+            )
+            speed_left = round(
+                min(
+                    max(speed_left, -SPEED_MAX),
+                    SPEED_MAX
+                )
+            )
+            left_motor.run_forever(speed_sp=speed_left)
+            right_motor.run_forever(speed_sp=speed_right)
+            
+            angle_to_target = get_angle(curr, robot_dir, target)
+            print(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
+
+            if TEST_MODE:
                 angle_to_target = get_angle(curr, robot_dir, target)
+
                 print(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
-
-                if TEST_MODE:
-                    angle_to_target = get_angle(curr, robot_dir, target)
-
-                    print(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
-                sleep(0.1)
+            sleep(0.1)
                 
         left_motor.stop(stop_action="brake")
         right_motor.stop(stop_action="brake")
