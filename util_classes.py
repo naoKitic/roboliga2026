@@ -22,3 +22,4 @@ class State(Enum):
     FORWARD = 1
     TURN = 2
     LOAD_NEXT = 3
+    GRAB_BLOCK = 4

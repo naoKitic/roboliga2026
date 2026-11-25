@@ -89,6 +89,54 @@ def reset_grapple(touch_sensor, medium_motor):
         medium_motor.on_for_rotations(speed=20, rotations=0.2)
         sleep(0.5)
 
+def grapple(touch_sensor, medium_motor):
+    medium_motor.on_for_rotations(speed=-25, rotations=0.21)
+    sleep(0.5)
+
+# robot location and block location are dicts given from request
+def move_to_grapple(robot_location, block_location):
+    robot_point = Point(robot_location['position'])
+    block_point = Point(block_location['position'])
+    
+    robot_dir = robot_location['dir']
+    block_dir = block_location['dir']
+    
+    distance = get_distance(robot_point, block_point)  
+    angle = get_angle(robot_point, robot_dir, block_point)
+
+    speed_left = 0
+    speed_right = 0
+    grapple = False 
+    
+    # First we check if robot is close enough to the block
+    if distance > 100:
+        # If it is not we move to the block with PID_frwd_base
+        base = PID_frwd_base.update(measurement=distance)
+        turn = PID_frwd_turn.update(measurement=angle)
+        base = min(max(base, -SPEED_BASE_MAX),
+                    SPEED_BASE_MAX)
+        speed_right = -base + turn
+        speed_left = -base - turn
+    else:
+        # If it is close we turn it until it is parallel to the block
+        angle_to_parallel = (block_dir - robot_dir + 90) % 180 - 90    
+            
+        # Normalize 
+        if angle_to_parallel > 180:
+            angle_to_parallel -= 360
+        elif angle_to_parallel < -180:
+            angle_to_parallel += 360
+            
+        # we set the angle with ANGLE_TOLERANCE
+        if abs(angle_to_parallel) > ANGLE_TOLERANCE:
+            # Align robot parallel to block
+            turn = PID_frwd_turn.update(measurement=angle_to_parallel)
+            speed_right = turn
+            speed_left = -turn
+        else:
+            grapple = True
+        
+    return speed_left, speed_right, grapple
 
 #### INITIALIZATIONS ###################################################
 
