@@ -30,6 +30,7 @@ class Waypoint():
 
         self.curr_path = None
         self.next_path = None
+        self.next_block = None
         self.OBSTACLES = (-1, -2)
         
     def __str__(self):
@@ -148,9 +149,11 @@ class Waypoint():
                 next_block = candidate
                 curr_path_to_block = simp_cand_path_to_block
                 curr_path_to_base = simp_cand_path_to_base
+                curr_block = candidate
     
         self.curr_path = curr_path_to_block
         self.next_path = curr_path_to_base
+        self.curr_block = curr_block
         return next_block
 
     def calc_path_dist(self, simp_cand_path): 
