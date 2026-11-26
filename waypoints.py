@@ -4,10 +4,8 @@
 from config import *
 from util_classes import Point
 from collections import deque
-from math import floor
-import pdb
+from math import floor, sqrt
 import copy
-import json
 
 class Waypoint():
     
@@ -28,14 +26,13 @@ class Waypoint():
 
         self.curr_path = None
         self.next_path = None
-        self.next_block = None
+        self.curr_block = None
         self.OBSTACLES = (-1, -2)
-        
+
     def __str__(self):
-        for i in range(len(self.board[0])):
-            for j in range(len(self.board)):
-                print(self.board[j][i], end="")
-            print()
+        return "\n".join(
+            "".join(str(cell).rjust(3) for cell in row) for row in self.board
+        )
     
     def _is_obstacle(self, x, y):
         return self.board[y][x] in self.OBSTACLES
@@ -64,11 +61,17 @@ class Waypoint():
     # Loop through 
     def update(self, new):
         self.prev = copy.deepcopy(self.curr)
+        self.curr = {
+            'construction_material' : {},
+            'trees' : {}
+        }
         self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
         self.curr_robot = Point(new['robots'][ROBOT_ID]['position'])
 
         for key, blocks in new['objects'].items():
-            
+            if key not in ('construction_material', 'trees'):
+                continue    # unknown object kinds are ignored, not treated as trees
+
             for block in blocks.values():
                 if key == 'construction_material':
                     if block["type"] == "steel":
@@ -80,14 +83,14 @@ class Waypoint():
                         curr_val = -2
                     else:
                         curr_val = -1
-                                    
-                curr_block = block["id"] 
-                
+
                 new_coords = self.coord_to_map(Point({'x' : block["position"]["x"], 'y' : block["position"]["y"]}))
 
+                # Anything in the base is ignored (and never a candidate)
                 if new_coords in self.base:
-                    self.board[new_coords.y][new_coords.x] = 0
                     continue
+
+                self.curr[key][block["id"]] = block
 
                 if new_coords.x < 0 or new_coords.x >= NUM_CELLS_WIDTH:
                     continue
@@ -113,20 +116,24 @@ class Waypoint():
         print()
 
     def is_same_path(self):
-        for iblock in self.curr_path:
-            try: 
-                iprev = self.prev['iblock']
-            except:
-                iprev = -1
-            try: 
-                icurr = self.curr['iblock']
-            except: 
-                icurr = -1
+        """
+        True if the planned route is still valid on the current board: the
+        target block is still there and no waypoint of the queued paths
+        (or a straight leg between them) has become an obstacle.
+        """
+        if self.curr_block is not None:
+            if self.curr_block["id"] not in self.curr["construction_material"]:
+                return False
 
-            if iprev == -1 and icurr != -1:
-                return False
-            elif iprev != -1 and icurr == -1:
-                return False
+        for path in (self.curr_path, self.next_path):
+            if not path:
+                continue
+            for point in path:
+                if self._is_obstacle(point.x, point.y):
+                    return False
+            for a, b in zip(path, path[1:]):
+                if not self.line_of_sight(a, b):
+                    return False
 
         return True
     
@@ -144,32 +151,50 @@ class Waypoint():
         path = self.curr_path
         self.curr_path = self.next_path
         self.next_path = None
+
+        # Already standing on the target cell: the caller expects at least a
+        # start and a target, so repeat the point (arrives immediately).
+        if len(path) == 1:
+            path = [path[0], path[0]]
         return path
 
     
     def find_next(self, start_p: Point):
-        min = 999
+        min_var = float('inf')
         next_block = None
         curr_path_to_block = None
         curr_path_to_base = None
         
 
-        for key, candidate in self.curr["construction_material"].items():
-            candidate_path_to_block = self.find_path(start_p, candidate)
+        for key, block in self.curr["construction_material"].items():
+            candidate = self.coord_to_map(Point({'x': block["position"]["x"], 'y': block["position"]["y"]}))
+
             candidate_path_to_base_1 = self.find_path(candidate, self.base[0])
             candidate_path_to_base_2 = self.find_path(candidate, self.base[1])
-            candidate_path_to_base = min(candidate_path_to_base_1, candidate_path_to_base_2)
-            if candidate_path_to_block is None or candidate_path_to_base is None:
-                continue # ignore unreachable
+            if candidate_path_to_base_1 is None and candidate_path_to_base_2 is None:
+                continue # base unreachable from this block
+            simp_cand_path_to_base_1 = self.simplify_path(candidate_path_to_base_1)
+            simp_cand_path_to_base_2 = self.simplify_path(candidate_path_to_base_2)
+            # An unreachable base (None path) gets infinite distance so the other one wins
+            candidate_dist_to_base_1 = float('inf') if simp_cand_path_to_base_1 is None else self.calc_path_dist(simp_cand_path_to_base_1)
+            candidate_dist_to_base_2 = float('inf') if simp_cand_path_to_base_2 is None else self.calc_path_dist(simp_cand_path_to_base_2)
+            if candidate_dist_to_base_1 <= candidate_dist_to_base_2:
+                candidate_dist = candidate_dist_to_base_1
+                simp_cand_path_to_base = simp_cand_path_to_base_1
+            else:
+                candidate_dist = candidate_dist_to_base_2
+                simp_cand_path_to_base = simp_cand_path_to_base_2
+            
+            candidate_path_to_block = self.find_path(start_p, candidate)
+            if candidate_path_to_block is None:
+                continue # block unreachable from the robot
             simp_cand_path_to_block = self.simplify_path(candidate_path_to_block)
-            simp_cand_path_to_base = self.simplify_path(candidate_path_to_base)
-            candidate_dist = self.calc_path_dist(simp_cand_path_to_block)
-            candidate_dist += self.calc_path_dist(simp_cand_path_to_base)
+            candidate_dist += self.calc_path_dist(simp_cand_path_to_block)
 
             if (self.board[candidate.y][candidate.x] == 2):     # is superblock
                 candidate_dist /= 2
-            if candidate_dist < min:
-                min = candidate_dist
+            if candidate_dist < min_var:
+                min_var = candidate_dist
                 next_block = {
                     'id' : key,
                     'location' : candidate
@@ -182,27 +207,11 @@ class Waypoint():
         self.next_block = next_block
 
 
-    def calc_path_dist(self, simp_cand_path): 
-        start = True
-        dist = len(simp_cand_path)
-        prev_target = simp_cand_path[0]
-        for target in simp_cand_path:
-            if start:
-                start = False
-                continue
-
-            # compare prev_target and target
-            diff_y = abs(target.y - prev_target.y)
-            diff_x = abs(target.x - prev_target.x)
-            if (diff_x >= 2 and diff_y == 0):
-                dist += 0.5 * (diff_x - 1)
-            elif (diff_x == 0 and diff_y >= 2):
-                dist += 0.5 * (diff_y - 1)
-            elif (diff_x >= 1 and diff_y >= 1):
-                dist += 0.5 * (diff_y + diff_x - 1)
-
-            prev_target = target
-
+    def calc_path_dist(self, simp_cand_path):
+        """Length of the path in cells (Euclidean sum of the straight legs)."""
+        dist = 0.0
+        for prev_target, target in zip(simp_cand_path, simp_cand_path[1:]):
+            dist += sqrt((target.x - prev_target.x) ** 2 + (target.y - prev_target.y) ** 2)
         return dist
             
 
@@ -222,8 +231,12 @@ class Waypoint():
         end = (end_p.x, end_p.y)
 
         for x, y in (start, end):
-            if not (0 <= x < cols and 0 <= y < rows) or self.board[y][x] in self.OBSTACLES:
+            if not (0 <= x < cols and 0 <= y < rows):
                 return None
+        # The goal must be free. The start may be marked as an obstacle (an
+        # object lies in the cell the robot is standing in) - we are already there.
+        if self.board[end[1]][end[0]] in self.OBSTACLES:
+            return None
 
         queue = deque([start])
 

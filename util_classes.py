@@ -9,6 +9,17 @@ class Point():
         self.x = position['x']
         self.y = position['y']
     
+    def __eq__(self, other):
+        if not isinstance(other, Point):
+            return NotImplemented
+        return self.x == other.x and self.y == other.y
+
+    def __hash__(self):
+        return hash((self.x, self.y))
+
+    def __repr__(self):
+        return 'Point(' + str(self.x) + ', ' + str(self.y) + ')'
+
     def curr_loc(self):
         return '(' + str(self.x) + ',' + str(self.y) + ')' 
         
