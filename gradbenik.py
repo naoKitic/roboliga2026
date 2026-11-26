@@ -182,7 +182,7 @@ try:
                     print(str(targets_coords.x) + ", " + str(targets_coords.y))
 
             targets = targets_raw
-        else:
+        elif targets[1] in board.base:
             pass        # TODO: grapple, same block  --- possible base??
 
         target = targets[1]

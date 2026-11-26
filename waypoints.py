@@ -104,7 +104,14 @@ class Waypoint():
                     if cell >= 0 and curr_val > cell:
                         self.board[new_coords.y][new_coords.x] = curr_val
 
-        
+    def print_board(self):
+        for y in range(NUM_CELLS_HEIGHT):
+            line = ""
+            for x in range(NUM_CELLS_WIDTH):
+                line += str(self.board[y][x]).rjust(3)
+            print(line)
+        print()
+
     def is_same_path(self):
         for iblock in self.curr_path:
             try: 
