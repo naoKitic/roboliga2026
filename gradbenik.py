@@ -193,7 +193,7 @@ try:
     
     game_state = request_state(conn)
     game_on = game_state['game_on']
-    while not game_on:
+    while not game_on and not IGNORE_GAME_ON:
         game_state = request_state(conn)
         game_on = game_state['game_on']
         sleep(0.1)
