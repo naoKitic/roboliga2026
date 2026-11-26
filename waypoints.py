@@ -41,8 +41,16 @@ class Waypoint():
         return self.board[y][x] in self.OBSTACLES
             
     def coord_to_map(self, coord):
-        x = floor((coord.x - 100) / 500 + 0.1)
-        y = floor((coord.y - 100) / 500 + 0.1)
+        if coord.x <= 100:
+            x = 0
+        else:
+            x = floor((coord.x - 100) / 500 + 0.1)
+
+        if coord.y <= 100:
+            y = 0
+        else: 
+            y = floor((coord.y - 100) / 500 + 0.1)
+        
         new_point = Point({'x': x, 'y': y})   
         return new_point
 
@@ -110,11 +118,17 @@ class Waypoint():
                 return False
 
         return True
+    
+    def noPathFound(self):      # TODO: move green or end game
+        raise Exception("No path found")
 
     
     def get_path(self):
         if self.curr_path == None and self.next_path == None:
             self.find_next(self.coord_to_map(self.curr_robot))
+        
+        if self.curr_path == None:
+            self.noPathFound()
 
         path = self.curr_path
         self.curr_path = self.next_path
@@ -139,7 +153,6 @@ class Waypoint():
             candidate_dist = self.calc_path_dist(simp_cand_path_to_block)
             candidate_dist += self.calc_path_dist(simp_cand_path_to_base)
 
-
             if (self.board[candidate.y][candidate.x] == 2):     # is superblock
                 candidate_dist /= 2
             if candidate_dist < min:
@@ -151,7 +164,7 @@ class Waypoint():
         self.curr_path = curr_path_to_block
         self.next_path = curr_path_to_base
         self.curr_block = next_block
-        return next_block
+
 
     def calc_path_dist(self, simp_cand_path): 
         start = True
