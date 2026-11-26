@@ -217,7 +217,13 @@ try:
     
     # Main loop
     while True:
+        target_idx = 1
+        state = State.TURN
+        state_old = State.IDLE
+        arrived = False 
+         
         targets = board.get_path()
+        target = None
         
         if len(targets) >= 2:
             targets_raw = []
@@ -230,17 +236,11 @@ try:
                     print(str(targets_coords.x) + ", " + str(targets_coords.y))
 
             targets = targets_raw
+            target = targets[1]
         else:
-            pass        # TODO: grapple, same block  --- possible base??
-
-        target = targets[1]
-        
-        target_idx = 1
-        state = State.TURN
-        state_old = State.IDLE
-        
-        arrived = False        
-        
+            state = State.GRAB_BLOCK
+            
+            
         speed_left = 0
         speed_right = 0
         left_motor.run_forever(speed_sp=speed_left)
@@ -320,7 +320,14 @@ try:
                             SPEED_BASE_MAX)
                 speed_right = -base + turn
                 speed_left = -base - turn
-
+            elif state == State.GRAB_BLOCK:
+                robot_location = game_state['robots'][ROBOT_ID]
+                block_location = game_state['objects']['construction_material'][board.next_block]
+                speed_left, speed_right, do_grapple = move_to_grapple(robot_location, block_location)
+                
+                if do_grapple:
+                    grapple(touch_sensor, medium_motor)
+                    arrived = True
 
             speed_right = round(
                 min(
