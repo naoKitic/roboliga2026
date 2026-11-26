@@ -14,33 +14,42 @@ from odometry import RobotOdometry
 from connection import Connection
 from config import *
 import math
-from time import sleep
+from time import sleep, time
 from waypoints import Waypoint
 import traceback
 
 #### HELPER FUNCTIONS ##################################################
 
+def stop_motors():
+    left_motor.stop(stop_action="brake")
+    right_motor.stop(stop_action="brake")
+
 def request_state(conn):
+    stopped = False
     for _ in range(600):
         try:
             state = conn.request()
         except Exception as err:
             print("Connections error, retrying...", err)
-            sleep(0.1)
-            continue
-
-        if state == -1:
-            print("Connections error, retrying... (-1)")
-            sleep(0.1)
-            continue
+            state = -1
         else:
+            if state == -1:
+                print("Connections error, retrying... (-1)")
+
+        if state != -1:
             return state
 
-        check_button(btn)
+        if not stopped:
+            stop_motors()
+            stopped = True
+        check_button()
+        sleep(0.1)
+
+    raise Exception("Could not get game state from the server")
 
 def check_game_on(game_state):
     game_on = game_state['game_on']
-    if not game_on: 
+    if not game_on and not IGNORE_GAME_ON:
         raise Exception("Game state off")
             
 def check_game_time(game_state):
@@ -58,11 +67,17 @@ def check_button():
         raise Exception("Button pressed")
 
 def check_game_pause(game_state):
-    while game_state['game_paused'] and not IGNORE_PAUSE:
+    """Block while the game is paused. Returns the freshest game state."""
+    if IGNORE_PAUSE:
+        return game_state
+    if game_state['game_paused']:
+        stop_motors()
+    while game_state['game_paused']:
+        check_button()
+        sleep(0.1)
         game_state = request_state(conn)
         check_game_on(game_state)
-        check_button(btn)
-        sleep(0.1)
+    return game_state
 
 
 def get_angle(p1, a1, p2) -> float:
@@ -83,11 +98,14 @@ def get_distance(p1: Point, p2: Point) -> float:
     """
     return math.sqrt((p2.x-p1.x)**2 + (p2.y-p1.y)**2)
     
-def reset_grapple(touch_sensor, medium_motor):
-    # Slowly lift arms until touch sensor is pressed
+def reset_grapple(touch_sensor, medium_motor, timeout=GRAPPLE_RESET_TIMEOUT):
+    start = time()
     while not touch_sensor.is_pressed:
-        medium_motor.on_for_rotations(speed=20, rotations=0.2)
-        sleep(0.5)
+        if time() - start > timeout:
+            print("reset_grapple: touch sensor never pressed, giving up")
+            break
+        medium_motor.on_for_rotations(speed=20, rotations=0.05)
+        sleep(0.05)
 
 def do_grapple(touch_sensor, medium_motor):
     medium_motor.reset()
@@ -107,21 +125,21 @@ def move_to_grapple(robot_location, block_location):
     speed_right = 0
     grapple = False
 
-    if distance > 100:
-        # Drive toward the block
+    if distance > GRAPPLE_DISTANCE and abs(angle) <= ANGLE_TOLERANCE_FORWARD:
+        # Far and roughly facing the block: drive toward it
         base = PID_frwd_base.update(measurement=distance)
         turn = PID_frwd_turn.update(measurement=angle)
         base = min(max(base, -SPEED_BASE_MAX), SPEED_BASE_MAX)
         speed_right = -base + turn
         speed_left = -base - turn
+    elif abs(angle) > ANGLE_TOLERANCE:
+        # Close enough, or facing the wrong way: rotate in place until the
+        # front faces the block
+        turn = PID_frwd_turn.update(measurement=angle)
+        speed_right = turn
+        speed_left = -turn
     else:
-        # Close enough: rotate in place until the front faces the block
-        if abs(angle) > ANGLE_TOLERANCE:
-            turn = PID_frwd_turn.update(measurement=angle)
-            speed_right = turn
-            speed_left = -turn
-        else:
-            grapple = True
+        grapple = True
 
     return speed_left, speed_right, grapple
 #### INITIALIZATIONS ###################################################
@@ -178,10 +196,9 @@ speed_left = 0
 speed_right = 0
 
 board = Waypoint()
-# ~ while not touch_sensor.is_pressed:
-    # ~ medium_motor.on_for_rotations(speed=50, rotations=0.2)
-    # ~ sleep(0.5)
-    
+
+# Start with the arm in its known (raised) position, since do_grapple assumes it
+reset_grapple(touch_sensor, medium_motor)
 
 #### MAIN LOOP #########################################################
 # ~ for point in targets:
@@ -226,9 +243,9 @@ try:
             targets = targets_raw
             target = targets[1]
         else:
-            state = State.GRAB_BLOCK
-            
-            
+            raise Exception("Path needs at least a start and a target")
+
+
         speed_left = 0
         speed_right = 0
         left_motor.run_forever(speed_sp=speed_left)
@@ -236,14 +253,27 @@ try:
 
         # Go to final target
         while not arrived:
-            
+
             game_state = request_state(conn)
-            
+
             check_game_on(game_state)
-            check_game_pause(game_state)
+            game_state = check_game_pause(game_state)
             check_game_time(game_state)
             check_robot(game_state)
             check_button()
+
+            # The block we are going for is gone (taken by someone else):
+            # drop the plan and pick a new block.
+            if is_block_path or state == State.GRAB_BLOCK:
+                block_id = board.next_block['id']
+                if block_id not in game_state['objects']['construction_material']:
+                    print("Block " + str(block_id) + " is gone, replanning")
+                    board.update(game_state)    # so the gone block isn't picked again
+                    board.curr_path = None
+                    board.next_path = None
+                    is_block_path = True
+                    arrived = True
+                    continue
 
             if state != state_old:
                 state_changed = True
@@ -256,10 +286,13 @@ try:
             
             board.update(game_state)
 
-            if abs(curr.x - target.x) <= TOLERANCE and abs(curr.y - target.y) <= TOLERANCE:
+            # Only waypoint-following states can "arrive"; GRAB_BLOCK must not be
+            # overridden while we're still standing on the last waypoint.
+            if state in (State.TURN, State.FORWARD) and \
+                    abs(curr.x - target.x) <= TOLERANCE and abs(curr.y - target.y) <= TOLERANCE:
                 print(f"Arrived at ({target.x},{target.y})!")
                 state = State.LOAD_NEXT
-                
+
             if state == State.LOAD_NEXT:
                 target_idx += 1
                 if target_idx >= len(targets):
@@ -267,12 +300,16 @@ try:
                         is_block_path = False
                         state = State.GRAB_BLOCK
                     else:
+                        # Delivered at the base: stop and release the block
+                        stop_motors()
+                        reset_grapple(touch_sensor, medium_motor)
                         is_block_path = True
-                        arrived = True   
+                        arrived = True
                     continue
                 else:
                     target = targets[target_idx]
                     print(f"Next target is ({target.x},{target.y})")
+                    PID_turn.reset()    # state may stay TURN, so reset explicitly
                     state = State.TURN
                     continue
                     
@@ -302,7 +339,7 @@ try:
 
                 angle = get_angle(curr, robot_dir, target)
 
-                if abs(angle) > ANGLE_TOLERANCE:
+                if abs(angle) > ANGLE_TOLERANCE_FORWARD:
                     state = State.TURN
                     continue
 
@@ -314,13 +351,20 @@ try:
                 speed_right = -base + turn
                 speed_left = -base - turn
             elif state == State.GRAB_BLOCK:
+                if state_changed:
+                    PID_frwd_base.reset()
+                    PID_frwd_turn.reset()
+
                 robot_location = game_state['robots'][ROBOT_ID]
                 block_location = game_state['objects']['construction_material'][board.next_block['id']]
                 speed_left, speed_right, grapple = move_to_grapple(robot_location, block_location)
-                
+
                 if grapple:
+                    # Stop the wheels first: do_grapple blocks for a while
+                    stop_motors()
                     do_grapple(touch_sensor, medium_motor)
                     arrived = True
+                    continue
 
             speed_right = round(
                 min(

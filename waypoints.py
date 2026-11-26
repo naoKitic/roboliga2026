@@ -69,8 +69,6 @@ class Waypoint():
         self.curr_robot = Point(new['robots'][ROBOT_ID]['position'])
 
         for key, blocks in new['objects'].items():
-            if key not in ('construction_material', 'trees'):
-                continue    # unknown object kinds are ignored, not treated as trees
 
             for block in blocks.values():
                 if key == 'construction_material':
