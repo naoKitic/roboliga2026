@@ -84,21 +84,25 @@ class Waypoint():
                 curr_block = block["id"] 
                 
                 new_coords = self.coord_to_map(Point({'x' : block["position"]["x"], 'y' : block["position"]["y"]}))
-                
-               
-                if self.board[new_coords.y][new_coords.x] > 0 and curr_val < 0:
-                    self.board[new_coords.y][new_coords.x] = curr_val
-                    # ~ curr_point = self.prev[key][curr_block]
-                    # ~ prev_coords = curr_point
-                    
-                    # ~ if prev_coords.x != new_coords.x or prev_coords.y != new_coords.y:
-                        # ~ self.board[prev_coords.y][prev_coords.x] = 0
-                        # ~ self.board[new_coords.y][new_coords.x] = curr_val
-                    
-                elif self.board[new_coords.y][new_coords.x] == 0:
-                    self.board[new_coords.y][new_coords.x] = curr_val
-                
-                self.curr[key][curr_block] = new_coords
+
+                if new_coords in self.base:
+                    self.board[new_coords.y][new_coords.x] = 0
+                    continue
+
+                if new_coords.x < 0 or new_coords.x >= NUM_CELLS_WIDTH:
+                    continue
+                if new_coords.y < 0 or new_coords.y >= NUM_CELLS_HEIGHT:
+                    continue
+
+                cell = self.board[new_coords.y][new_coords.x]
+                if curr_val < 0:
+                    if cell > 0:
+                        self.board[new_coords.y][new_coords.x] = curr_val
+                    elif curr_val < cell:
+                        self.board[new_coords.y][new_coords.x] = curr_val
+                else:
+                    if cell >= 0 and curr_val > cell:
+                        self.board[new_coords.y][new_coords.x] = curr_val
 
         
     def is_same_path(self):
