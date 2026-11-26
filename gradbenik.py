@@ -132,7 +132,7 @@ print('%.4f s' % (conn.test_delay(num_iters=10)))
 targets = []
 
 target_idx = 1
-state = State.TURN
+state = State.FORWARD
 state_old = State.IDLE
 left_motor = LargeMotor(MOTOR_LEFT_PORT)
 right_motor = LargeMotor(MOTOR_RIGHT_PORT)
@@ -169,6 +169,12 @@ try:
     
     # Main loop
     while True:
+
+        target_idx = 1
+        state = State.FORWARD
+        state_old = State.IDLE
+        arrived = False        
+
         targets = board.get_path()
         
         if len(targets) >= 2:
@@ -186,12 +192,6 @@ try:
             pass        # TODO: grapple, same block  --- possible base??
 
         target = targets[1]
-        
-        target_idx = 1
-        state = State.TURN
-        state_old = State.IDLE
-        
-        arrived = False        
         
         speed_left = 0
         speed_right = 0
@@ -260,10 +260,6 @@ try:
                     PID_frwd_turn.reset()
 
                 angle = get_angle(curr, robot_dir, target)
-
-                if abs(angle) > ANGLE_TOLERANCE:
-                    state = State.TURN
-                    continue
 
                 distance = get_distance(curr, target)
                 base = PID_frwd_base.update(measurement=distance)
