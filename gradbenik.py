@@ -262,18 +262,18 @@ try:
             check_robot(game_state)
             check_button()
 
-            # The block we are going for is gone (taken by someone else):
-            # drop the plan and pick a new block.
-            if is_block_path or state == State.GRAB_BLOCK:
-                block_id = board.next_block['id']
-                if block_id not in game_state['objects']['construction_material']:
-                    print("Block " + str(block_id) + " is gone, replanning")
-                    board.update(game_state)    # so the gone block isn't picked again
-                    board.curr_path = None
-                    board.next_path = None
-                    is_block_path = True
-                    arrived = True
-                    continue
+            # ~ # The block we are going for is gone (taken by someone else):
+            # ~ # drop the plan and pick a new block.
+            # ~ if is_block_path or state == State.GRAB_BLOCK:
+                # ~ block_id = board.next_block['id']
+                # ~ if block_id not in game_state['objects']['construction_material']:
+                    # ~ print("Block " + str(block_id) + " is gone, replanning")
+                    # ~ board.update(game_state)    # so the gone block isn't picked again
+                    # ~ board.curr_path = None
+                    # ~ board.next_path = None
+                    # ~ is_block_path = True
+                    # ~ arrived = True
+                    # ~ continue
 
             if state != state_old:
                 state_changed = True

@@ -11,8 +11,8 @@ ANGLE_TOLERANCE = 10 # how close to the angle we need to be to start
                       # moving forward
 ANGLE_TOLERANCE_FORWARD = 20 # while driving forward, only stop and turn again
                              # when the angle error exceeds this (hysteresis)
-GRAPPLE_DISTANCE = 100 # distance to the block at which we rotate and grab
-GRAPPLE_RESET_TIMEOUT = 15 # seconds before reset_grapple gives up
+GRAPPLE_DISTANCE = 250 # distance to the block at which we rotate and grab
+GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
 
 # Game board parameters
 NUM_CELLS_WIDTH = 7
@@ -45,7 +45,7 @@ MOTOR_RIGHT_PORT = OUTPUT_B
 ROBOT_ID = '41'
 
 SERVER_URL = "192.168.1.137:8088/game/"
-GAME_ID = "064b"
+GAME_ID = "50bb"
 
 # For testing using odometry, will not be used in the actual setting 
 TEST_MODE = False
@@ -57,6 +57,6 @@ TRACK_WIDTH_CM = 9.5 # distance between wheels
 BOARD_WIDTH = 3500
 BOARD_HEIGHT = 2500
 
-IGNORE_PAUSE = True
-IGNORE_TIMER = True
-IGNORE_GAME_ON = True
+IGNORE_PAUSE = False
+IGNORE_TIMER = False
+IGNORE_GAME_ON = False

@@ -194,7 +194,7 @@ class Waypoint():
             if candidate_dist < min_var:
                 min_var = candidate_dist
                 next_block = {
-                    'id' : key,
+                    'id' : str(key),
                     'location' : candidate
                 }
                 curr_path_to_block = simp_cand_path_to_block
