@@ -40,7 +40,7 @@ def request_state(conn):
 
 def check_game_on(game_state):
     game_on = game_state['game_on']
-    if not game_on: 
+    if not game_on and not IGNORE_GAME_ON: 
         raise Exception("Game state off")
             
 def check_game_time(game_state):
@@ -58,6 +58,7 @@ def check_button():
         raise Exception("Button pressed")
 
 def check_game_pause(game_state):
+    print("Checking game pause...")
     while game_state['game_paused'] and not IGNORE_PAUSE:
         game_state = request_state(conn)
         check_game_on(game_state)
@@ -157,11 +158,12 @@ board = Waypoint()
 try:
     game_state = request_state(conn)
     game_on = game_state['game_on']
-    while not game_on:
+    print("Checking game on...")
+    while not game_on and not IGNORE_GAME_ON:
         game_state = request_state(conn)
         game_on = game_state['game_on']
         sleep(0.1)
-    
+    print("Game on!")
     board.update(game_state)
     
     arrived = False
