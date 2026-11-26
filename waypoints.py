@@ -145,7 +145,9 @@ class Waypoint():
 
         for candidate in self.curr["construction_material"].values():
             candidate_path_to_block = self.find_path(start_p, candidate)
-            candidate_path_to_base = self.find_path(candidate, self.base[0])
+            candidate_path_to_base_1 = self.find_path(candidate, self.base[0])
+            candidate_path_to_base_2 = self.find_path(candidate, self.base[1])
+            candidate_path_to_base = min(candidate_path_to_base_1, candidate_path_to_base_2)
             if candidate_path_to_block is None or candidate_path_to_base is None:
                 continue # ignore unreachable
             simp_cand_path_to_block = self.simplify_path(candidate_path_to_block)
