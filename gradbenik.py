@@ -89,55 +89,41 @@ def reset_grapple(touch_sensor, medium_motor):
         medium_motor.on_for_rotations(speed=20, rotations=0.2)
         sleep(0.5)
 
-def grapple(touch_sensor, medium_motor):
-    medium_motor.on_for_rotations(speed=-25, rotations=0.21)
+def do_grapple(touch_sensor, medium_motor):
+    medium_motor.reset()
+    medium_motor.on_for_degrees(speed=-50, degrees=112, brake=True, block=True)
     sleep(0.5)
-
+    
 # robot location and block location are dicts given from request
 def move_to_grapple(robot_location, block_location):
     robot_point = Point(robot_location['position'])
     block_point = Point(block_location['position'])
-    
     robot_dir = robot_location['dir']
-    block_dir = block_location['dir']
-    
-    distance = get_distance(robot_point, block_point)  
-    angle = get_angle(robot_point, robot_dir, block_point)
+
+    distance = get_distance(robot_point, block_point)
+    angle = get_angle(robot_point, robot_dir, block_point)  # robot heading -> block
 
     speed_left = 0
     speed_right = 0
-    grapple = False 
-    
-    # First we check if robot is close enough to the block
+    grapple = False
+
     if distance > 100:
-        # If it is not we move to the block with PID_frwd_base
+        # Drive toward the block
         base = PID_frwd_base.update(measurement=distance)
         turn = PID_frwd_turn.update(measurement=angle)
-        base = min(max(base, -SPEED_BASE_MAX),
-                    SPEED_BASE_MAX)
+        base = min(max(base, -SPEED_BASE_MAX), SPEED_BASE_MAX)
         speed_right = -base + turn
         speed_left = -base - turn
     else:
-        # If it is close we turn it until it is parallel to the block
-        angle_to_parallel = (block_dir - robot_dir + 90) % 180 - 90    
-            
-        # Normalize 
-        if angle_to_parallel > 180:
-            angle_to_parallel -= 360
-        elif angle_to_parallel < -180:
-            angle_to_parallel += 360
-            
-        # we set the angle with ANGLE_TOLERANCE
-        if abs(angle_to_parallel) > ANGLE_TOLERANCE:
-            # Align robot parallel to block
-            turn = PID_frwd_turn.update(measurement=angle_to_parallel)
+        # Close enough: rotate in place until the front faces the block
+        if abs(angle) > ANGLE_TOLERANCE:
+            turn = PID_frwd_turn.update(measurement=angle)
             speed_right = turn
             speed_left = -turn
         else:
             grapple = True
-        
-    return speed_left, speed_right, grapple
 
+    return speed_left, speed_right, grapple
 #### INITIALIZATIONS ###################################################
 
 # Pid for pure turning
@@ -203,6 +189,8 @@ board = Waypoint()
 
 # ~ board.__str__()
 try:
+    is_block_path = True
+    
     game_state = request_state(conn)
     game_on = game_state['game_on']
     while not game_on:
@@ -275,7 +263,12 @@ try:
             if state == State.LOAD_NEXT:
                 target_idx += 1
                 if target_idx >= len(targets):
-                    arrived = True
+                    if is_block_path:
+                        is_block_path = False
+                        state = State.GRAB_BLOCK
+                    else:
+                        is_block_path = True
+                        arrived = True   
                     continue
                 else:
                     target = targets[target_idx]
@@ -322,11 +315,11 @@ try:
                 speed_left = -base - turn
             elif state == State.GRAB_BLOCK:
                 robot_location = game_state['robots'][ROBOT_ID]
-                block_location = game_state['objects']['construction_material'][board.next_block]
-                speed_left, speed_right, do_grapple = move_to_grapple(robot_location, block_location)
+                block_location = game_state['objects']['construction_material'][board.next_block['id']]
+                speed_left, speed_right, grapple = move_to_grapple(robot_location, block_location)
                 
-                if do_grapple:
-                    grapple(touch_sensor, medium_motor)
+                if grapple:
+                    do_grapple(touch_sensor, medium_motor)
                     arrived = True
 
             speed_right = round(

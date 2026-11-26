@@ -154,7 +154,7 @@ class Waypoint():
         curr_path_to_base = None
         
 
-        for candidate in self.curr["construction_material"].values():
+        for key, candidate in self.curr["construction_material"].items():
             candidate_path_to_block = self.find_path(start_p, candidate)
             candidate_path_to_base_1 = self.find_path(candidate, self.base[0])
             candidate_path_to_base_2 = self.find_path(candidate, self.base[1])
@@ -170,13 +170,16 @@ class Waypoint():
                 candidate_dist /= 2
             if candidate_dist < min:
                 min = candidate_dist
-                next_block = candidate
+                next_block = {
+                    'id' : key,
+                    'location' : candidate
+                }
                 curr_path_to_block = simp_cand_path_to_block
                 curr_path_to_base = simp_cand_path_to_base
     
         self.curr_path = curr_path_to_block
         self.next_path = curr_path_to_base
-        self.curr_block = next_block
+        self.next_block = next_block
 
 
     def calc_path_dist(self, simp_cand_path): 
