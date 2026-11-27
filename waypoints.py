@@ -239,13 +239,7 @@ class Waypoint():
                 # Every brick cell is planted (or unreachable): wall in the builder
                 self._plan(start_p, pickups, self.fallback_targets())
         else:
-            bases = [(cell, 0) for cell in self.base]
-            pickups = self._builder_pickups()
-            # Bricks under a tree cost points to take: only once no free brick is left
-            free = [p for p in pickups if not self._in_tree_cell(p[2])]
-            self._plan(start_p, free, bases)
-            if self.curr_path is None and len(free) < len(pickups):
-                self._plan(start_p, pickups, bases)
+            self._plan(start_p, self._builder_pickups(), [(cell, 0) for cell in self.base])
 
     def _in_tree_cell(self, cell):
         """True if the cell is on the board and holds a tree (or is no-go)."""
@@ -291,16 +285,29 @@ class Waypoint():
             return True
         return bool(self.brick_targets()) and bool(self.misplaced_trees())
 
+    def brick_points(self, block):
+        """
+        Net points for fetching this brick: what it scores in the base, minus
+        the penalty for entering its cell if a tree stands there.
+        """
+        points = STEEL_POINTS if block["type"] == "steel" else BRICK_POINTS
+        if self._in_tree_cell(self._cell_of(block)):
+            points -= TREE_CELL_PENALTY
+        return points
+
     def _builder_pickups(self):
-        """(id, key, cell, cost factor) for every brick; steel counts half."""
+        """
+        (id, key, cell, cost factor) for every brick worth fetching. The
+        factor is 1 / net points, so _plan picks the lowest distance per point:
+        a brick under a tree (2 - 1 = 1 point) wins only when it is less than
+        half as far as a free one (2 points).
+        """
         pickups = []
         for block_id, block in self.curr["construction_material"].items():
-            cell = self._cell_of(block)
-            factor = 1
-            if 0 <= cell.x < NUM_CELLS_WIDTH and 0 <= cell.y < NUM_CELLS_HEIGHT \
-                    and self.board[cell.y][cell.x] == 2:     # is superblock
-                factor = 0.5
-            pickups.append((block_id, "construction_material", cell, factor))
+            points = self.brick_points(block)
+            if points <= 0:
+                continue    # costs more than it scores
+            pickups.append((block_id, "construction_material", self._cell_of(block), 1.0 / points))
         return pickups
 
     def _naturalist_pickups(self):

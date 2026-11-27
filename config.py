@@ -50,6 +50,15 @@ GRAPPLE_DISTANCE_TOL = 15 # grab only when the block is GRAPPLE_DISTANCE +- this
 GRAPPLE_LATERAL_TOL = 10 # ... and at most this far (mm) off the grapple's centre line
 GRAPPLE_SETTLE_TIME = 0.3 # ... still true after standing still this long (s): the
                           # server position lags, readings while moving are stale
+GRAPPLE_MAX_TRIES = 3 # after this many settle checks that just miss, grab anyway
+                      # if within the loose window below (noise > the tight window)
+GRAPPLE_DISTANCE_TOL_LOOSE = 40 # loose window: distance error (mm) ...
+GRAPPLE_LATERAL_TOL_LOOSE = 30  # ... and sideways offset (mm)
+GRAPPLE_PUSH_TIME = 0.6 # creeping forward this long (s) ...
+GRAPPLE_PUSH_PROGRESS = 15 # ... while getting less than this much closer (mm) =
+                           # the item touches us and we push it: grab or back off
+GRAPPLE_BACKOFF_TIME = 0.4 # pushing but not lined up: back up this long (s) ...
+GRAPPLE_BACKOFF_SPEED = 200 # ... at this wheel speed, then line up again
 GRAPPLE_ANGLE_OFFSET = 0 # deg; if grabs always miss to one side, the grapple or the
                          # camera marker is off-centre: + aims more left, - more right
 GRAPPLE_START_DISTANCE = 600 # on the last leg, switch to the grab approach once
@@ -71,6 +80,11 @@ NUM_CELLS_WIDTH = 7
 NUM_CELLS_HEIGHT = 4
 CELL_WIDTH = 10
 CELL_HEIGHT = 10
+
+# Builder scoring: bricks are picked by points per distance driven
+BRICK_POINTS = 2 # points for a brick brought to the base
+STEEL_POINTS = 4 # same for a steel brick (planner used to value steel double)
+TREE_CELL_PENALTY = 1 # points lost for entering a tree cell (brick under a tree)
 
 # Game mode: "builder" (brings bricks to its base) or
 # "naturalist" (plants trees from its base onto brick cells)

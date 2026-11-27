@@ -499,10 +499,21 @@ class TestBuilderUnchanged(unittest.TestCase):
         wp.update(game_state(bricks=[("delivered", "wood") + centre(6, 1)]))
         self.assertNotIn("delivered", wp.curr["construction_material"])
 
-    def test_builder_prefers_free_brick_over_closer_brick_under_tree(self):
+    def test_builder_close_brick_under_tree_beats_far_free_brick(self):
+        # Under the tree: 1 point for ~4 cells. Free: 2 points for ~11 cells.
         wp = Waypoint(role="builder")
         wp.update(game_state(bricks=[("under_tree", "wood") + centre(4, 1),
                                      ("free", "wood") + centre(0, 3)],
+                             trees=[("t", "tree") + centre(4, 1)],
+                             robot=centre(3, 1)))
+        wp.find_next(P(3, 1))
+        self.assertEqual(wp.next_block["id"], "under_tree")
+
+    def test_builder_free_brick_beats_brick_under_tree_at_similar_distance(self):
+        # Both about as far: the free one is worth twice as much
+        wp = Waypoint(role="builder")
+        wp.update(game_state(bricks=[("under_tree", "wood") + centre(4, 1),
+                                     ("free", "wood") + centre(4, 2)],
                              trees=[("t", "tree") + centre(4, 1)],
                              robot=centre(3, 1)))
         wp.find_next(P(3, 1))
@@ -516,6 +527,17 @@ class TestBuilderUnchanged(unittest.TestCase):
         wp.find_next(P(3, 1))
         self.assertIsNotNone(wp.next_block)
         self.assertEqual(wp.next_block["id"], "under_tree")
+
+    def test_brick_points(self):
+        wp = Waypoint(role="builder")
+        wp.update(game_state(bricks=[("w", "wood") + centre(1, 1),
+                                     ("s", "steel") + centre(2, 2),
+                                     ("wt", "wood") + centre(3, 3)],
+                             trees=[("t", "tree") + centre(3, 3)]))
+        bricks = wp.curr["construction_material"]
+        self.assertEqual(wp.brick_points(bricks["w"]), 2)
+        self.assertEqual(wp.brick_points(bricks["s"]), 4)
+        self.assertEqual(wp.brick_points(bricks["wt"]), 1)
 
     def test_near_obstacle_marks_waypoints_next_to_trees(self):
         wp = make_wp(obstacles=[(2, 1)])
