@@ -6,10 +6,10 @@ SPEED_MAX = 1000 # Max allowed speed by any of the motors
 SPEED_BASE_MAX = 1000 # Max allowed speed when going forward. Set lower than 
                      # speed max to allow turning at this speed
                      
-TOLERANCE = 100 # How close x and y should be to be at that point
+TOLERANCE = 200 # How close x and y should be to be at that point
 ANGLE_TOLERANCE = 10 # how close to the angle we need to be to start
                       # moving forward
-ANGLE_TOLERANCE_FORWARD = 40 # while driving forward, only stop and turn again
+ANGLE_TOLERANCE_FORWARD = 50 # while driving forward, only stop and turn again
                              # when the angle error exceeds this (hysteresis)
 GRAPPLE_DISTANCE = 250 # distance to the block at which we rotate and grab
 GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
