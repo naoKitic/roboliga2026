@@ -163,8 +163,13 @@ def move_to_grapple(robot_location, block_location):
     return forward - turn, forward + turn, False
 
 def target_item(game_state):
-    """Live server entry of the block/tree we go for (or carry), None if gone."""
-    return game_state['objects'].get(board.next_block['key'], {}).get(board.next_block['id'])
+    """
+    Live entry of the block/tree we go for (or carry), None if gone.
+    Looked up in board.curr (refreshed by board.update every tick), which is
+    keyed by block["id"] like next_block. The server's own dict is keyed by
+    JSON strings, so an int id never matched there.
+    """
+    return board.curr.get(board.next_block['key'], {}).get(board.next_block['id'])
 
 def abort_trip(reason):
     """Drop the current plan (item missed or gone): raise the arm, plan anew."""
