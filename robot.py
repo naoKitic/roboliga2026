@@ -29,6 +29,7 @@ def stop_motors():
     right_motor.stop(stop_action="brake")
 
 def request_state(conn):
+    first_fail = None
     stopped = False
     for _ in range(600):
         try:
@@ -43,7 +44,10 @@ def request_state(conn):
         if state != -1:
             return state
 
-        if not stopped:
+        # One failed request is common: keep driving on the last command and
+        # only stop when the server stays unreachable
+        first_fail = first_fail or time()
+        if not stopped and time() - first_fail >= REQUEST_STOP_AFTER:
             stop_motors()
             stopped = True
         check_button()
@@ -377,6 +381,7 @@ try:
     
     arrived = False
     state_changed = False
+    last_debug = 0
     
     # Main loop
     while True:
@@ -388,7 +393,9 @@ try:
         history = deque()
         stuck_count = 0
          
+        plan_start = time()
         targets = board.get_path()
+        log("Planned in %.2f s" % (time() - plan_start))
         target = None
 
         if targets is None:
@@ -445,7 +452,9 @@ try:
         # Go to final target
         while not arrived:
 
+            tick_start = time()
             game_state = request_state(conn)
+            server_time = time() - tick_start
 
             check_game_on(game_state)
             game_state = check_game_pause(game_state)
@@ -698,9 +707,13 @@ try:
             left_motor.run_forever(speed_sp=speed_left)
             right_motor.run_forever(speed_sp=speed_right)
             
-            if DEBUG_PRINTS:
+            # Per-tick status, rate limited: printing (esp. to the EV3 screen) is slow
+            if DEBUG_PRINTS and time() - last_debug >= DEBUG_TICK_INTERVAL:
+                last_debug = time()
                 angle_to_target = get_angle(curr, robot_dir, target)
-                log(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
+                log(f"{state} {speed_left}, {speed_right} ({round(curr.x)}, {round(curr.y)}) "
+                    f"theta: {round(robot_dir)} angle: {round(angle_to_target)} "
+                    f"tick {round((time() - tick_start) * 1000)} ms, server {round(server_time * 1000)} ms")
             sleep(LOOP_SLEEP)
                 
         left_motor.stop(stop_action="brake")

@@ -25,6 +25,8 @@ class Connection():
         self._pycurlObj = pycurl.Curl()
         self._pycurlObj.setopt(self._pycurlObj.URL, self._url)
         self._pycurlObj.setopt(self._pycurlObj.CONNECTTIMEOUT, 10)
+        # Whole request: a stalled reply must not freeze the control loop
+        self._pycurlObj.setopt(self._pycurlObj.TIMEOUT_MS, 1000)
         self._pycurlObj.setopt(self._pycurlObj.WRITEDATA, self._buffer)
 
     def request(self, debug=False):

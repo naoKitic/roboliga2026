@@ -37,6 +37,9 @@ class Waypoint():
         self.brick_cells = set()    # cells with at least one brick
         self.moving_cells = set()   # cells with a brick that is being moved
         self._brick_anchor = {}     # brick id -> (x, y, time it last moved)
+        # board contents -> (line_of_sight results, routes results). Planning
+        # repeats the same searches many times; reset on every update()
+        self._cache = {}
         # naturalist: cells we already planted in. The server only reports the
         # dropped tree after a delay, and the board was last updated while we
         # still held it, so without this the same cell gets picked again.
@@ -75,6 +78,7 @@ class Waypoint():
     # Pass objects part of the game_state dict
     # Loop through 
     def update(self, new):
+        self._cache = {}
         self.curr = {
             'construction_material' : {},
             'trees' : {}
@@ -450,24 +454,40 @@ class Waypoint():
         saved = self.board[start.y][start.x]
         self.board[start.y][start.x] = 0
         try:
-            free = [Point({'x': x, 'y': y}) for y in range(NUM_CELLS_HEIGHT)
+            # Results only depend on the board (start cell cleared): reuse them
+            los_cache, routes_cache = self._cache.setdefault(
+                tuple(map(tuple, self.board)), ({}, {}))
+            if (start.x, start.y) in routes_cache:
+                return routes_cache[(start.x, start.y)]
+            # Plain (x, y) tuples inside the loop: Point objects are slow to hash
+            free = [(x, y) for y in range(NUM_CELLS_HEIGHT)
                     for x in range(NUM_CELLS_WIDTH) if not self._is_obstacle(x, y)]
-            best = {start: (0.0, None)}
+            found = {(start.x, start.y): (0.0, None)}
             done = set()
             queue = [(0.0, start.x, start.y)]
             while queue:
                 cost, x, y = heapq.heappop(queue)
-                u = Point({'x': x, 'y': y})
-                if u in done:
+                if (x, y) in done:
                     continue
-                done.add(u)
+                done.add((x, y))
                 for v in free:
-                    if v in done or not self.line_of_sight(u, v):
+                    if v in done:
                         continue
-                    c = cost + sqrt((v.x - x) ** 2 + (v.y - y) ** 2) + LEG_PENALTY
-                    if v not in best or c < best[v][0]:
-                        best[v] = (c, u)
-                        heapq.heappush(queue, (c, v.x, v.y))
+                    vx, vy = v
+                    key = (x, y, vx, vy) if (x, y) < v else (vx, vy, x, y)
+                    seen = los_cache.get(key)
+                    if seen is None:
+                        seen = los_cache[key] = self.line_of_sight(
+                            Point({'x': x, 'y': y}), Point({'x': vx, 'y': vy}))
+                    if not seen:
+                        continue
+                    c = cost + sqrt((vx - x) ** 2 + (vy - y) ** 2) + LEG_PENALTY
+                    if v not in found or c < found[v][0]:
+                        found[v] = (c, (x, y))
+                        heapq.heappush(queue, (c, vx, vy))
+            pt = lambda t: None if t is None else Point({'x': t[0], 'y': t[1]})
+            best = {pt(cell): (c, pt(prev)) for cell, (c, prev) in found.items()}
+            routes_cache[(start.x, start.y)] = best
         finally:
             self.board[start.y][start.x] = saved
         return best

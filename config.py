@@ -113,6 +113,8 @@ GAME_ID = "66fc"
 # For testing using odometry, will not be used in the actual setting 
 DEBUG_PRINTS = True # status prints (every tick too); set False for matches,
                     # printing on the EV3 console is slow
+DEBUG_TICK_INTERVAL = 0.5 # per-tick status line at most this often (s)
+REQUEST_STOP_AFTER = 0.3 # server unreachable this long (s): stop the motors
 UNIT_LEN = 2.208333333
 ROBOT_WIDTH = 14.5 # width of the robot
 ROBOT_LEN = 20 # length of the robot
