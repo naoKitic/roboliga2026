@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Tests for Waypoint.line_of_sight / simplify_path (and how they work with find_path).
+Tests for Waypoint.line_of_sight, find_path and find_next.
 
 Run on a laptop (no robot needed):
     python3 -m unittest test_waypoints -v
@@ -110,104 +110,84 @@ class TestLineOfSight(unittest.TestCase):
                 )
 
 
-class TestSimplifyNoDiagonals(unittest.TestCase):
+class TestFindPath(unittest.TestCase):
 
-    def test_none_and_short_paths(self):
-        wp = make_wp()
-        self.assertIsNone(wp.simplify_path(None, allow_diagonals=False))
-        self.assertEqual(coords(wp.simplify_path(make_path((0, 0)), False)), [(0, 0)])
-        self.assertEqual(
-            coords(wp.simplify_path(make_path((0, 0), (1, 0)), False)), [(0, 0), (1, 0)]
-        )
+    def assertDrivable(self, wp, path, start, end):
+        self.assertEqual(coords(path)[0], start)
+        self.assertEqual(coords(path)[-1], end)
+        for a, b in zip(path, path[1:]):
+            self.assertTrue(wp.line_of_sight(a, b),
+                            "leg %s -> %s crosses an obstacle" % ((a.x, a.y), (b.x, b.y)))
 
-    def test_straight_line_keeps_only_ends(self):
-        path = make_path((0, 0), (1, 0), (2, 0), (3, 0), (4, 0))
-        self.assertEqual(coords(make_wp().simplify_path(path, False)), [(0, 0), (4, 0)])
+    def test_same_cell(self):
+        self.assertEqual(coords(make_wp().find_path(P(2, 2), P(2, 2))), [(2, 2)])
 
-    def test_L_shape_keeps_corner(self):
-        path = make_path((0, 0), (1, 0), (2, 0), (2, 1), (2, 2))
-        self.assertEqual(
-            coords(make_wp().simplify_path(path, False)), [(0, 0), (2, 0), (2, 2)]
-        )
+    def test_open_board_is_one_straight_leg(self):
+        self.assertEqual(coords(make_wp().find_path(P(0, 0), P(6, 3))), [(0, 0), (6, 3)])
 
-    def test_staircase_keeps_every_turn(self):
-        path = make_path((0, 0), (1, 0), (1, 1), (2, 1), (2, 2))
-        self.assertEqual(coords(make_wp().simplify_path(path, False)), coords(path))
-
-    def test_ignores_obstacles(self):
-        # This mode never shortcuts, so obstacles must not change anything
-        path = make_path((0, 0), (1, 0), (2, 0), (2, 1))
-        self.assertEqual(
-            coords(make_wp(obstacles=[(1, 1)]).simplify_path(path, False)),
-            [(0, 0), (2, 0), (2, 1)],
-        )
-
-
-class TestSimplifyDiagonals(unittest.TestCase):
-
-    def assertValidSimplification(self, wp, original, simplified):
-        """Keeps both ends, keeps order, and every leg is drivable."""
-        self.assertEqual(coords(simplified)[0], coords(original)[0])
-        self.assertEqual(coords(simplified)[-1], coords(original)[-1])
-        orig = coords(original)
-        idx = [orig.index(c) for c in coords(simplified)]
-        self.assertEqual(idx, sorted(idx), "nodes out of order")
-        for a, b in zip(simplified, simplified[1:]):
-            self.assertTrue(
-                wp.line_of_sight(a, b),
-                "leg %s -> %s crosses an obstacle" % ((a.x, a.y), (b.x, b.y)),
-            )
-
-    def test_none_and_short_paths(self):
-        wp = make_wp()
-        self.assertIsNone(wp.simplify_path(None))
-        self.assertEqual(coords(wp.simplify_path(make_path((0, 0)))), [(0, 0)])
-
-    def test_staircase_becomes_one_diagonal(self):
-        wp = make_wp()
-        path = make_path((0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (3, 2), (3, 3))
-        result = wp.simplify_path(path)
-        self.assertEqual(coords(result), [(0, 0), (3, 3)])
-
-    def test_L_shape_on_empty_board_becomes_straight(self):
-        wp = make_wp()
-        path = make_path((0, 0), (1, 0), (2, 0), (3, 0), (3, 1), (3, 2))
-        self.assertEqual(coords(wp.simplify_path(path)), [(0, 0), (3, 2)])
-
-    def test_obstacle_forces_corner(self):
-        #   . . . .      S = (0,0), E = (2,2), X = tree at (1,1)
-        #   . X . .
-        #   . . . .
+    def test_obstacle_forces_one_corner(self):
         wp = make_wp(obstacles=[(1, 1)])
-        path = make_path((0, 0), (1, 0), (2, 0), (2, 1), (2, 2))
-        result = wp.simplify_path(path)
-        self.assertValidSimplification(wp, path, result)
-        self.assertEqual(coords(result), [(0, 0), (2, 0), (2, 2)])
+        path = wp.find_path(P(0, 0), P(2, 2))
+        self.assertDrivable(wp, path, (0, 0), (2, 2))
+        self.assertEqual(len(path), 3)
 
     def test_around_a_wall(self):
         # Wall of trees at x=3, y=0..2; must go under it via y=3
         wp = make_wp(obstacles=[(3, 0), (3, 1), (3, 2)])
         path = wp.find_path(P(0, 0), P(6, 0))
-        self.assertIsNotNone(path)
-        result = wp.simplify_path(path)
-        self.assertValidSimplification(wp, path, result)
-        self.assertLess(len(result), len(path))
+        self.assertDrivable(wp, path, (0, 0), (6, 0))
+        self.assertTrue(any(y == 3 for _, y in coords(path)))
 
-    def test_never_more_nodes_than_no_diagonal_mode(self):
-        wp = make_wp(obstacles=[(2, 1), (4, 2)])
-        path = make_path((0, 0), (1, 0), (1, 1), (1, 2), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3))
-        with_diag = wp.simplify_path(path, True)
-        without = wp.simplify_path(path, False)
-        self.assertValidSimplification(wp, path, with_diag)
-        self.assertLessEqual(len(with_diag), len(without))
+    def test_picks_shorter_side_bfs_used_to_miss(self):
+        # Old BFS + simplify drove (5,2)->(1,2)->(1,0) = 6.0 cells
+        wp = make_wp(obstacles=[(0, 0), (2, 1), (0, 3), (4, 3)])
+        path = wp.find_path(P(5, 2), P(1, 0))
+        self.assertDrivable(wp, path, (5, 2), (1, 0))
+        self.assertLess(wp.calc_path_dist(path), 5.0)
+
+    def test_unreachable_and_off_board(self):
+        wp = make_wp(obstacles=[(1, 0), (1, 1), (1, 2), (1, 3)])
+        self.assertIsNone(wp.find_path(P(0, 0), P(6, 0)))
+        self.assertIsNone(wp.find_path(P(0, 0), P(1, 0)))     # goal is a tree
+        self.assertIsNone(wp.find_path(P(7, 0), P(6, 0)))     # start off the board
+
+    def test_start_on_obstacle_can_leave(self):
+        wp = make_wp(obstacles=[(0, 0)])
+        path = wp.find_path(P(0, 0), P(3, 0))
+        self.assertEqual(coords(path), [(0, 0), (3, 0)])
+        self.assertEqual(wp.board[0][0], -1)    # board restored
 
 
-class TestWithFindPathAndUpdate(unittest.TestCase):
+class TestFindNext(unittest.TestCase):
 
-    def test_update_marks_trees_and_simplify_avoids_them(self):
+    def test_picks_block_and_plans_both_legs(self):
+        from config import ROBOT_ID
+        wp = Waypoint()
+        wp.update({
+            "robots": {ROBOT_ID: {"position": {"x": 300, "y": 300}, "dir": 0}},
+            "objects": {
+                "construction_material": {
+                    "far": {"id": "far", "type": "wood", "position": {"x": 300, "y": 1800}},
+                    "near": {"id": "near", "type": "wood", "position": {"x": 2300, "y": 800}},
+                },
+                "trees": {"t": {"id": "t", "type": "cherry", "position": {"x": 1300, "y": 300}}},
+            },
+        })
+        to_block = wp.get_path()
+        to_base = wp.get_path()
+        self.assertEqual(wp.next_block["id"], "near")
+        self.assertEqual(coords(to_block)[0], (0, 0))
+        self.assertEqual(coords(to_block)[-1], (4, 1))
+        self.assertEqual(coords(to_base)[0], (4, 1))
+        self.assertIn(coords(to_base)[-1], [(6, 1), (6, 2)])
+        self.assertNotIn((2, 0), coords(to_block))
+
+
+class TestWithUpdate(unittest.TestCase):
+
+    def test_update_marks_trees_and_find_path_avoids_them(self):
         wp = Waypoint()
         # Tree around world coords (850, 850) -> cell (1, 1)
-        # update() takes the whole game_state (robots + objects)
         from config import ROBOT_ID
         wp.update({
             "robots": {ROBOT_ID: {"position": {"x": 300, "y": 300}, "dir": 0}},
@@ -217,20 +197,10 @@ class TestWithFindPathAndUpdate(unittest.TestCase):
             },
         })
         self.assertEqual(wp.board[1][1], -2)
-        path = make_path((0, 0), (1, 0), (2, 0), (2, 1), (2, 2))
-        result = wp.simplify_path(path)
-        self.assertNotIn((1, 1), coords(result))
-        for a, b in zip(result, result[1:]):
+        path = wp.find_path(P(0, 0), P(2, 2))
+        self.assertNotIn((1, 1), coords(path))
+        for a, b in zip(path, path[1:]):
             self.assertTrue(wp.line_of_sight(a, b))
-
-    def test_find_path_avoids_trees(self):
-        # You said -1/-2 are obstacles. find_path currently only blocks == 1,
-        # so it may route straight through trees. This test checks for that.
-        wp = make_wp(obstacles=[(1, 0), (1, 1), (1, 2)])
-        path = wp.find_path(P(0, 0), P(2, 0))
-        self.assertIsNotNone(path)
-        for c in coords(path):
-            self.assertNotIn(c, [(1, 0), (1, 1), (1, 2)], "find_path went through a tree")
 
 
 if __name__ == "__main__":

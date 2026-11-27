@@ -23,6 +23,8 @@ TURN_SPEED_MIN = 150 # min wheel speed while rotating in place (avoids crawling)
 FWD_TURN_MAX = 500 # max steering correction while driving forward
 FWD_MIN_SCALE = 0.25 # forward speed is scaled by cos(angle error), but never
                      # below this fraction, so the robot arcs instead of stopping
+LEG_PENALTY = 0.5 # path finding: extra cost (in cells) per waypoint, so a route
+                  # only adds a stop/turn when it is at least this much shorter
 GRAPPLE_DISTANCE = 250 # distance to the block at which we rotate and grab
 GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
 GRAPPLE_UP = 0 # arm encoder position when raised (zeroed at startup)

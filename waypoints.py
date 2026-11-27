@@ -3,9 +3,8 @@
 
 from config import *
 from util_classes import Point
-from collections import deque
 from math import floor, sqrt
-import copy
+import heapq
 
 class Waypoint():
     
@@ -14,10 +13,6 @@ class Waypoint():
         # the board state
         self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
         self.base = [Point({ 'x' : 6, 'y': 1}), Point({'x' : 6, 'y' : 2})]
-        self.prev = {
-            'construction_material' : {},
-            'trees' : {},
-        }
         self.curr = {
             'construction_material' : {},
             'trees' : {}
@@ -60,7 +55,6 @@ class Waypoint():
     # Pass objects part of the game_state dict
     # Loop through 
     def update(self, new):
-        self.prev = copy.deepcopy(self.curr)
         self.curr = {
             'construction_material' : {},
             'trees' : {}
@@ -158,51 +152,31 @@ class Waypoint():
 
     
     def find_next(self, start_p: Point):
-        min_var = float('inf')
-        next_block = None
-        curr_path_to_block = None
-        curr_path_to_base = None
-        
+        # Routes are symmetric, so one search from the robot and one from each
+        # base cell cover every candidate block.
+        from_robot = self.routes(start_p)
+        from_bases = [self.routes(b) for b in self.base]
 
+        best = None
         for key, block in self.curr["construction_material"].items():
-            candidate = self.coord_to_map(Point({'x': block["position"]["x"], 'y': block["position"]["y"]}))
+            cell = self.coord_to_map(Point(block["position"]))
+            reachable = [r for r in from_bases if cell in r]
+            if cell not in from_robot or not reachable:
+                continue    # block or base unreachable
+            to_base = min(reachable, key=lambda r: r[cell][0])
+            cost = from_robot[cell][0] + to_base[cell][0]
+            if self.board[cell.y][cell.x] == 2:     # is superblock
+                cost /= 2
+            if best is None or cost < best[0]:
+                best = (cost, key, cell, to_base)
 
-            candidate_path_to_base_1 = self.find_path(candidate, self.base[0])
-            candidate_path_to_base_2 = self.find_path(candidate, self.base[1])
-            if candidate_path_to_base_1 is None and candidate_path_to_base_2 is None:
-                continue # base unreachable from this block
-            simp_cand_path_to_base_1 = self.simplify_path(candidate_path_to_base_1)
-            simp_cand_path_to_base_2 = self.simplify_path(candidate_path_to_base_2)
-            # An unreachable base (None path) gets infinite distance so the other one wins
-            candidate_dist_to_base_1 = float('inf') if simp_cand_path_to_base_1 is None else self.calc_path_dist(simp_cand_path_to_base_1)
-            candidate_dist_to_base_2 = float('inf') if simp_cand_path_to_base_2 is None else self.calc_path_dist(simp_cand_path_to_base_2)
-            if candidate_dist_to_base_1 <= candidate_dist_to_base_2:
-                candidate_dist = candidate_dist_to_base_1
-                simp_cand_path_to_base = simp_cand_path_to_base_1
-            else:
-                candidate_dist = candidate_dist_to_base_2
-                simp_cand_path_to_base = simp_cand_path_to_base_2
-            
-            candidate_path_to_block = self.find_path(start_p, candidate)
-            if candidate_path_to_block is None:
-                continue # block unreachable from the robot
-            simp_cand_path_to_block = self.simplify_path(candidate_path_to_block)
-            candidate_dist += self.calc_path_dist(simp_cand_path_to_block)
-
-            if (self.board[candidate.y][candidate.x] == 2):     # is superblock
-                candidate_dist /= 2
-            if candidate_dist < min_var:
-                min_var = candidate_dist
-                next_block = {
-                    'id' : key,
-                    'location' : candidate
-                }
-                curr_path_to_block = simp_cand_path_to_block
-                curr_path_to_base = simp_cand_path_to_base
-    
-        self.curr_path = curr_path_to_block
-        self.next_path = curr_path_to_base
-        self.next_block = next_block
+        if best is None:
+            self.curr_path = self.next_path = self.next_block = None
+            return
+        _, key, cell, to_base = best
+        self.curr_path = self.path_to(from_robot, cell)
+        self.next_path = self.path_to(to_base, cell)[::-1]
+        self.next_block = {'id': key, 'location': cell}
 
 
     def calc_path_dist(self, simp_cand_path):
@@ -215,63 +189,53 @@ class Waypoint():
 
 
 
-    def find_path(self, start_p: Point, end_p: Point):
-        rows = len(self.board)
-        cols = len(self.board[0])
-
-        directions = [
-            (-1, 0),
-            (1, 0),
-            (0, -1),
-            (0, 1)
-        ]
-        start = (start_p.x, start_p.y)
-        end = (end_p.x, end_p.y)
-
-        for x, y in (start, end):
-            if not (0 <= x < cols and 0 <= y < rows):
-                return None
-        # The goal must be free. The start may be marked as an obstacle (an
-        # object lies in the cell the robot is standing in) - we are already there.
-        if self.board[end[1]][end[0]] in self.OBSTACLES:
-            return None
-
-        queue = deque([start])
-
-        visited = {start}
-        parent = {start: None}
-
-        while queue: 
-            curr =  queue.popleft()
-
-            if curr == end:
-                path = []
-
-                while curr is not None:
-                    path.append(Point({"x" : curr[0], "y" : curr[1]}))
-                    curr = parent[curr]
-                return path[::-1]
-
-            x, y = curr
-
-            for dx, dy in directions:
-                new_x = x + dx
-                new_y = y + dy
-
-                next_point = (new_x, new_y)
-                if not (0 <= new_x < cols and 0 <= new_y < rows):
+    def routes(self, start: Point):
+        """
+        Any-angle Dijkstra from start over cell centres. Two cells are joined
+        when line_of_sight holds; a leg costs its length + LEG_PENALTY (every
+        waypoint is a slow-down/turn). Returns {cell: (cost, previous cell)}
+        for every reachable free cell.
+        """
+        if not (0 <= start.x < NUM_CELLS_WIDTH and 0 <= start.y < NUM_CELLS_HEIGHT):
+            return {}
+        # The start may hold an object (we are standing on it): drive out anyway
+        saved = self.board[start.y][start.x]
+        self.board[start.y][start.x] = 0
+        try:
+            free = [Point({'x': x, 'y': y}) for y in range(NUM_CELLS_HEIGHT)
+                    for x in range(NUM_CELLS_WIDTH) if not self._is_obstacle(x, y)]
+            best = {start: (0.0, None)}
+            done = set()
+            queue = [(0.0, start.x, start.y)]
+            while queue:
+                cost, x, y = heapq.heappop(queue)
+                u = Point({'x': x, 'y': y})
+                if u in done:
                     continue
-                if self.board[new_y][new_x] in self.OBSTACLES:
-                    continue
-                if next_point in visited:
-                    continue
+                done.add(u)
+                for v in free:
+                    if v in done or not self.line_of_sight(u, v):
+                        continue
+                    c = cost + sqrt((v.x - x) ** 2 + (v.y - y) ** 2) + LEG_PENALTY
+                    if v not in best or c < best[v][0]:
+                        best[v] = (c, u)
+                        heapq.heappush(queue, (c, v.x, v.y))
+        finally:
+            self.board[start.y][start.x] = saved
+        return best
 
-                visited.add(next_point)
-                parent[next_point] = curr
+    def path_to(self, routes, end: Point):
+        """Waypoints from the routes' start to end, or None if unreachable."""
+        if end not in routes or self._is_obstacle(end.x, end.y):
+            return None     # an occupied start cell is in routes but is no goal
+        path = []
+        while end is not None:
+            path.append(end)
+            end = routes[end][1]
+        return path[::-1]
 
-                queue.append(next_point)
-
-        return None
+    def find_path(self, start: Point, end: Point):
+        return self.path_to(self.routes(start), end)
 
 
     def cells_between(self, a: Point, b: Point):
@@ -349,71 +313,3 @@ class Waypoint():
             if self._is_obstacle(x, y):
                 return False
         return True
-
-    def simplify_path(self, path, allow_diagonals=True):
-        if path is None or len(path) <= 2:
-            return path
-
-        # Mode 1: keep only the nodes where the direction changes
-        if not allow_diagonals:
-            result = [path[0]]
-            for i in range(1, len(path) - 1):
-                prev, curr, nxt = path[i - 1], path[i], path[i + 1]
-                if (curr.x - prev.x, curr.y - prev.y) != (nxt.x - curr.x, nxt.y - curr.y):
-                    result.append(curr)
-            result.append(path[-1])
-            return result
-
-        # Mode 2: shortcuts + cutting corners diagonally
-        result = [path[0]]
-        anchor = 0
-        last = len(path) - 1
-
-        while anchor < last:
-            # 1) Furthest point we can drive to straight from the anchor
-            corner = anchor + 1
-            for j in range(last, anchor + 1, -1):
-                if self.line_of_sight(path[anchor], path[j]):
-                    corner = j
-                    break
-
-            if corner == last:
-                result.append(path[last])
-                break
-
-            # 2) We'd have to stop at `corner` and turn. Walk along the run,
-            #    starting right after the anchor, and check if from that node
-            #    a diagonal past the corner is possible. First one that works wins.
-            cut = None
-            for k in range(anchor + 1, corner):
-                if not self.line_of_sight(path[anchor], path[k]):
-                    continue
-                for t in range(last, corner, -1):          # furthest target first
-                    if self.line_of_sight(path[k], path[t]):
-                        cut = (k, t)
-                        break
-                if cut:
-                    break
-
-            # 3) Only take the diagonal if it reaches at least as far as
-            #    turning at the corner would, so it never adds an extra stop
-            if cut:
-                after_corner = corner + 1
-                for j in range(last, corner + 1, -1):
-                    if self.line_of_sight(path[corner], path[j]):
-                        after_corner = j
-                        break
-                if cut[1] < after_corner:
-                    cut = None
-
-            if cut:
-                k, t = cut
-                result.append(path[k])       # drive straight to k ...
-                result.append(path[t])       # ... then diagonally past the corner
-                anchor = t
-            else:
-                result.append(path[corner])  # no diagonal possible: normal turn
-                anchor = corner
-
-        return result
-    
