@@ -74,6 +74,8 @@ BUILDER_BASE = [(6, 1), (6, 2)]      # cells (x, y)
 NATURALIST_BASE = [(0, 1), (0, 2)]   # cells (x, y), the tree supply
 BRICK_MOVING_DIST = 60 # a brick that shifted more than this (mm) is being moved ...
 BRICK_STILL_TIME = 1.5 # ... and counts as moving for this long (s): no planting there
+ATTACK_ENABLED = True # naturalist with nothing to plant/move: True = grab and push
+                      # the enemy robot, False = just stand still
 ATTACK_GRAPPLE_DISTANCE = 300 # naturalist attack: grab the enemy robot at this
                               # distance (its centre is further back than a block's)
 ATTACK_LOST_DISTANCE = 500 # enemy further than this while grabbed: it got away

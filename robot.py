@@ -393,13 +393,13 @@ try:
 
         if targets is None:
             # Naturalist with no trip to make
-            if not board.has_work():
+            if ATTACK_ENABLED and not board.has_work():
                 # All trees placed and none to move: go push the enemy around
                 attack_enemy()
                 continue
-            # There is work, but no route to it right now: wait and look again
+            # Nothing to do (or no route to it right now): stand still, look again
             stop_motors()
-            log("Nothing reachable to plant, waiting...")
+            log("Nothing to plant, waiting...")
             sleep(1)
             game_state = request_state(conn)
             check_game_on(game_state)
