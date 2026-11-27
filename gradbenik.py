@@ -350,7 +350,8 @@ try:
                     PID_frwd_turn.reset()
 
                 robot_location = game_state['robots'][ROBOT_ID]
-                block_location = game_state['objects']['construction_material'][board.next_block['id']]
+                # board.curr uses the same ids find_next picked the block by
+                block_location = board.curr['construction_material'][board.next_block['id']]
                 speed_left, speed_right, grapple = move_to_grapple(robot_location, block_location)
 
                 if grapple:
@@ -385,10 +386,15 @@ try:
 
     
 except BaseException as err:
-    left_motor.stop(stop_action="brake")
-    right_motor.stop(stop_action="brake")
-    medium_motor.stop_action = "coast"
-    medium_motor.off()
-
     traceback.print_exc()
-    reset_grapple(touch_sensor, medium_motor)    
+    # Each cleanup step on its own, so one failing doesn't skip the arm reset
+    try:
+        stop_motors()
+    except BaseException:
+        traceback.print_exc()
+    try:
+        medium_motor.stop_action = "coast"
+        medium_motor.off()
+        reset_grapple(touch_sensor, medium_motor)
+    except BaseException:
+        traceback.print_exc()    
