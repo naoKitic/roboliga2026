@@ -75,17 +75,10 @@ class TestLineOfSight(unittest.TestCase):
         wp.board[1][1] = -2
         self.assertFalse(wp.line_of_sight(P(0, 0), P(2, 2)))
 
-    def test_blocks_are_driven_around(self):
+    def test_construction_material_is_not_obstacle(self):
         wp = make_wp()
         wp.board[1][1] = 1
-        self.assertFalse(wp.line_of_sight(P(0, 0), P(3, 3)))
-        wp.avoid_blocks = False
-        self.assertTrue(wp.line_of_sight(P(0, 0), P(3, 3)))
-
-    def test_block_at_either_end_is_fine(self):
-        wp = make_wp()
-        wp.board[0][0] = 1
-        wp.board[3][3] = 2
+        wp.board[2][2] = 2
         self.assertTrue(wp.line_of_sight(P(0, 0), P(3, 3)))
 
     def test_no_squeeze_between_two_obstacles(self):
@@ -188,53 +181,6 @@ class TestFindNext(unittest.TestCase):
         self.assertEqual(coords(to_base)[0], (4, 1))
         self.assertIn(coords(to_base)[-1], [(6, 1), (6, 2)])
         self.assertNotIn((2, 0), coords(to_block))
-
-
-class TestBlockCollisions(unittest.TestCase):
-
-    def test_path_goes_around_other_blocks(self):
-        wp = make_wp()
-        wp.board[0][2] = 1                      # block in the way
-        path = wp.find_path(P(0, 0), P(4, 0))
-        self.assertEqual(coords(path)[-1], (4, 0))
-        for a, b in zip(path, path[1:]):
-            self.assertTrue(wp.line_of_sight(a, b))
-        self.assertNotIn((2, 0), coords(path))
-
-    def test_block_can_be_the_goal_but_not_a_waypoint(self):
-        wp = make_wp()
-        wp.board[0][3] = 1
-        self.assertEqual(coords(wp.find_path(P(0, 0), P(3, 0))), [(0, 0), (3, 0)])
-        wp.board[1][3] = 1                      # target behind a block
-        path = wp.find_path(P(0, 1), P(6, 1))
-        self.assertNotIn((3, 1), coords(path))
-
-    def test_find_next_pushes_only_when_boxed_in(self):
-        from config import ROBOT_ID
-        def c(x, y):
-            return {"x": 300 + 500 * x, "y": 300 + 500 * y}
-        # Robot at (0,0), trees below. Block A (1,0) is reachable, but its only
-        # way on to the base runs through block B (2,0): push is the only option.
-        state = {"robots": {ROBOT_ID: {"position": c(0, 0), "dir": 0}},
-                 "objects": {
-                     "construction_material": {
-                         "A": {"id": "A", "type": "wood", "position": c(1, 0)},
-                         "B": {"id": "B", "type": "wood", "position": c(2, 0)}},
-                     "trees": {t: {"id": t, "type": "tree", "position": c(x, 1)}
-                               for t, x in (("t0", 0), ("t1", 1), ("t2", 2))}}}
-        wp = Waypoint(role="builder")
-        wp.update(state)
-        wp.avoid_blocks = True
-        self.assertIsNotNone(wp.get_path())     # falls back to pushing
-        self.assertTrue(wp.avoid_blocks)        # and switches avoidance back on
-        # With B gone there is a clean route, no pushing needed
-        del state["objects"]["construction_material"]["B"]
-        wp = Waypoint(role="builder")
-        wp.update(state)
-        wp.find_next(P(0, 0))
-        for leg in (wp.curr_path, wp.next_path):
-            for a, b in zip(leg, leg[1:]):
-                self.assertTrue(wp.line_of_sight(a, b))
 
 
 class TestWithUpdate(unittest.TestCase):

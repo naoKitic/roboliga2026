@@ -35,9 +35,6 @@ class Waypoint():
         self.carrying_id = None     # naturalist: id of the tree we hold
         # -3: builder base, a no-go cell for the naturalist (never set for the builder)
         self.OBSTACLES = (-1, -2, -3)
-        # Drive around other blocks instead of pushing them (they may only be
-        # the end of a path). Turned off only when they box us in.
-        self.avoid_blocks = True
 
     def __str__(self):
         return "\n".join(
@@ -46,10 +43,6 @@ class Waypoint():
     
     def _is_obstacle(self, x, y):
         return self.board[y][x] in self.OBSTACLES
-
-    def _is_blocked(self, x, y):
-        """Can't be driven through: an obstacle, or a block we'd push away."""
-        return self._is_obstacle(x, y) or (self.avoid_blocks and self.board[y][x] > 0)
             
     def coord_to_map(self, coord):
         if coord.x <= 100:
@@ -194,15 +187,6 @@ class Waypoint():
         return self.coord_to_map(Point({'x': obj["position"]["x"], 'y': obj["position"]["y"]}))
 
     def find_next(self, start_p: Point):
-        self.avoid_blocks = True
-        self._find_next(start_p)
-        if self.curr_path is None:
-            # Boxed in by blocks: pushing one beats standing still
-            self.avoid_blocks = False
-            self._find_next(start_p)
-            self.avoid_blocks = True
-
-    def _find_next(self, start_p: Point):
         """
         Plan the next trip: robot -> item to pick up -> drop-off cell.
         Sets curr_path, next_path, next_block (and next_target).
@@ -406,8 +390,6 @@ class Waypoint():
                 if u in done:
                     continue
                 done.add(u)
-                if u != start and self._is_blocked(x, y):
-                    continue    # a block: fine as the goal, not to drive through
                 for v in free:
                     if v in done or not self.line_of_sight(u, v):
                         continue
@@ -469,8 +451,7 @@ class Waypoint():
         of cell b touches no obstacle cell. Every cell the segment passes
         through is checked. If the segment passes exactly through a grid
         corner, both neighbouring cells must be free, so the robot never
-        squeezes diagonally between two obstacles. Blocks count as obstacles
-        everywhere except at a and b (we start on one or go pick it up).
+        squeezes diagonally between two obstacles.
         """
         x, y = a.x, a.y
         dx = abs(b.x - a.x)
@@ -489,7 +470,7 @@ class Waypoint():
 
             if decision == 0:
                 # Passes exactly through a corner: both side cells must be free
-                if self._is_blocked(x + sx, y) or self._is_blocked(x, y + sy):
+                if self._is_obstacle(x + sx, y) or self._is_obstacle(x, y + sy):
                     return False
                 x += sx
                 y += sy
@@ -502,11 +483,10 @@ class Waypoint():
                 y += sy
                 iy += 1
 
-            end = (x, y) == (b.x, b.y)
-            if self._is_obstacle(x, y) if end else self._is_blocked(x, y):
+            if self._is_obstacle(x, y):
                 return False
 
         for x, y in self.cells_between(a, b):
-            if self._is_blocked(x, y):
+            if self._is_obstacle(x, y):
                 return False
         return True
