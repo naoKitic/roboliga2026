@@ -201,7 +201,11 @@ class Waypoint():
     
     def get_path(self):
         if self.curr_path is None and self.next_path is None:
-            self.find_next(self.coord_to_map(self.curr_robot))
+            # Off the grid (followed a block over the edge): plan from the
+            # nearest cell, an off-grid start has no routes at all
+            c = self.coord_to_map(self.curr_robot)
+            self.find_next(Point({'x': min(max(c.x, 0), NUM_CELLS_WIDTH - 1),
+                                  'y': min(max(c.y, 0), NUM_CELLS_HEIGHT - 1)}))
 
         if self.curr_path is None:
             if self.role == "naturalist":

@@ -52,6 +52,10 @@ GRAPPLE_SETTLE_TIME = 0.3 # ... still true after standing still this long (s): t
                           # server position lags, readings while moving are stale
 GRAPPLE_ANGLE_OFFSET = 0 # deg; if grabs always miss to one side, the grapple or the
                          # camera marker is off-centre: + aims more left, - more right
+GRAPPLE_PUSH_TIME = 1.0 # creeping toward the block for this long (s) ...
+GRAPPLE_PUSH_PROGRESS = 15 # ... while getting less than this much (mm) closer = it's
+                           # touching the grapple (pushed along / pinned): grab now
+GRAB_TIMEOUT = 15 # give up on a block after this long (s) in the grab approach
 GRAPPLE_START_DISTANCE = 600 # on the last leg, switch to the grab approach once
                              # the block is this close
 GRAPPLE_APPROACH_KP = 3 # grab approach: wheel speed per mm of distance error

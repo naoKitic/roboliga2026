@@ -249,6 +249,21 @@ class TestDetour(unittest.TestCase):
         self.assertEqual(len(wp.detour([P(300, 300), P(3300, 300)])), 2)
 
 
+class TestOffGrid(unittest.TestCase):
+
+    def test_robot_off_the_grid_still_gets_a_path(self):
+        # Followed a block over the bottom edge of the 7x4 grid (y > 2050)
+        from config import ROBOT_ID
+        wp = Waypoint(role="builder")
+        wp.update({"robots": {ROBOT_ID: {"position": {"x": 1800, "y": 2300}, "dir": 0}},
+                   "objects": {"construction_material": {
+                       "b": {"id": "b", "type": "wood", "position": {"x": 1300, "y": 800}}},
+                       "trees": {}}})
+        path = wp.get_path()
+        self.assertEqual(coords(path)[0], (3, 3))      # nearest cell on the grid
+        self.assertEqual(coords(path)[-1], (2, 1))
+
+
 class TestWithUpdate(unittest.TestCase):
 
     def test_update_marks_trees_and_find_path_avoids_them(self):

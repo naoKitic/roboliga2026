@@ -135,6 +135,7 @@ def forward_speeds(distance, angle, turn_max=FWD_TURN_MAX):
 
 # robot location and block location are dicts given from request
 settle = []     # move_to_grapple: (time, error, lateral) read while standing lined up
+creep = []      # move_to_grapple: (time, distance) while creeping toward the block
 
 def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DISTANCE):
     """
@@ -160,6 +161,7 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
     in_range = abs(error) <= GRAPPLE_DISTANCE_TOL
     if settle or (in_range and abs(lateral) <= GRAPPLE_LATERAL_TOL):
         # Lined up (or checking it): stand still and collect readings
+        del creep[:]
         settle.append((time(), error, lateral))
         if settle[-1][0] - settle[0][0] < GRAPPLE_SETTLE_TIME:
             return 0, 0, False
@@ -174,6 +176,7 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
 
     if error < -GRAPPLE_DISTANCE_TOL:
         # Overshot: back straight up (the angle is unreliable this close)
+        del creep[:]
         back = max(error * GRAPPLE_APPROACH_KP, -GRAPPLE_APPROACH_SPEED)
         back = min(back, -GRAPPLE_SPEED_MIN)
         return back, back, False
@@ -182,10 +185,27 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
     if in_range or abs(angle) > ANGLE_TOLERANCE_FORWARD:
         # Right distance but off to the side, or facing the wrong way:
         # rotate in place, but not so slow it stalls
+        del creep[:]
         turn = math.copysign(max(abs(turn), GRAPPLE_SPEED_MIN), turn)
         return -turn, turn, False
 
-    # Roughly facing the block: creep closer while steering
+    # Roughly facing the block: creep closer while steering. If the distance
+    # stops shrinking, the block is touching the grapple (sliding along or
+    # pinned at the wall) and can't get into range: grab it where it is.
+    now = time()
+    if creep and now - creep[-1][0] > 0.5:
+        del creep[:]    # left over from an earlier grab attempt
+    creep.append((now, distance))
+    while len(creep) > 2 and now - creep[1][0] >= GRAPPLE_PUSH_TIME:
+        creep.pop(0)
+    if now - creep[0][0] >= GRAPPLE_PUSH_TIME and creep[0][1] - distance < GRAPPLE_PUSH_PROGRESS:
+        del creep[:]
+        if abs(lateral) <= GRAPPLE_LATERAL_TOL:
+            # Seen often? The real touching distance is above GRAPPLE_DISTANCE + TOL
+            log("Block touches the grapple at %d mm, grabbing" % distance)
+            return 0, 0, True
+        turn = math.copysign(max(abs(turn), GRAPPLE_SPEED_MIN), turn)
+        return -turn, turn, False       # touching but off to the side: line up
     forward = min(max(error * GRAPPLE_APPROACH_KP, GRAPPLE_SPEED_MIN), GRAPPLE_APPROACH_SPEED)
     turn = min(max(turn, -forward), forward)
     return forward - turn, forward + turn, False
@@ -648,6 +668,13 @@ try:
                 if state_changed:
                     PID_frwd_base.reset()
                     PID_frwd_turn.reset()
+                    grab_start = time()
+                if time() - grab_start > GRAB_TIMEOUT:
+                    # Safety net: never chase/push one block forever
+                    abort_trip("Grab took too long")
+                    is_block_path = True
+                    arrived = True
+                    continue
 
                 robot_location = game_state['robots'][ROBOT_ID]
                 block_location = target_item(game_state)
