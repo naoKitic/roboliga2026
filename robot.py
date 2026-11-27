@@ -516,10 +516,19 @@ try:
                     is_block_path = True
                     arrived = True
                     continue
-                if item is not None and get_distance(curr, Point(item['position'])) > CARRY_LOST_DISTANCE:
-                    lost_since = lost_since or time()
-                else:
-                    lost_since = None
+                # Not seen this tick (camera flicker, e.g. trees packed in the
+                # supply, or hidden under the arm) = no news: keep the timer.
+                # Only seeing it close to us again proves we still carry it.
+                if item is not None:
+                    item_dist = get_distance(curr, Point(item['position']))
+                    if item_dist > CARRY_LOST_DISTANCE:
+                        lost_since = lost_since or time()
+                    else:
+                        lost_since = None
+                    if DEBUG_PRINTS:
+                        log(f"Carried item {board.next_block['id']} at {round(item_dist)} mm")
+                elif DEBUG_PRINTS:
+                    log(f"Carried item {board.next_block['id']} not seen")
                 if lost_since is not None and time() - lost_since >= CARRY_LOST_TIME:
                     abort_trip("Not carrying anything")
                     is_block_path = True
