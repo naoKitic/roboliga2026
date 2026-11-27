@@ -14,6 +14,7 @@ from odometry import RobotOdometry
 from connection import Connection
 from config import *
 import math
+from collections import deque
 from time import sleep, time
 from waypoints import Waypoint
 import traceback
@@ -171,6 +172,31 @@ def target_item(game_state):
     """
     return board.curr.get(board.next_block['key'], {}).get(board.next_block['id'])
 
+def is_stuck(history):
+    """
+    history: (x, y, dir, speed_left, speed_right) of the last commanded ticks.
+    Stuck = we kept asking the wheels for real speed, but the camera saw the
+    robot neither move nor turn (wall, another robot, caught on something).
+    """
+    if len(history) < history.maxlen:
+        return False
+    x0, y0, d0 = history[0][:3]
+    x1, y1, d1 = history[-1][:3]
+    effort = sum(abs(h[3]) + abs(h[4]) for h in history) / (2 * len(history))
+    moved = math.hypot(x1 - x0, y1 - y0)
+    turned = abs((d1 - d0 + 180) % 360 - 180)
+    return effort >= STUCK_SPEED_MIN and moved < STUCK_DISTANCE and turned < STUCK_ANGLE
+
+def unstick(history):
+    """Back off opposite to the way we were pushing, then stop."""
+    push = sum(h[3] + h[4] for h in history)
+    speed = -STUCK_BACKUP_SPEED if push >= 0 else STUCK_BACKUP_SPEED
+    left_motor.run_forever(speed_sp=speed)
+    right_motor.run_forever(speed_sp=speed)
+    sleep(STUCK_BACKUP_TIME)
+    stop_motors()
+    history.clear()
+
 def abort_trip(reason):
     """Drop the current plan (item missed or gone): raise the arm, plan anew."""
     print(reason + ", replanning")
@@ -264,6 +290,8 @@ try:
         state_old = State.IDLE
         arrived = False 
         lost_ticks = 0
+        history = deque(maxlen=STUCK_TICKS)
+        stuck_count = 0
          
         targets = board.get_path()
         target = None
@@ -520,6 +548,30 @@ try:
                     SPEED_MAX
                 )
             )
+            history.append((curr.x, curr.y, robot_dir, speed_left, speed_right))
+            if is_stuck(history):
+                stuck_count += 1
+                print(f"Stuck ({stuck_count}x), backing off")
+                unstick(history)
+                PID_frwd_base.reset()
+                PID_frwd_turn.reset()
+                PID_turn.reset()
+                if stuck_count > STUCK_MAX_RETRIES:
+                    stuck_count = 0
+                    if is_block_path or state == State.GRAB_BLOCK:
+                        # Can't get to this pickup: choose another one
+                        abort_trip("Stuck on the way to the pickup")
+                        is_block_path = True
+                        arrived = True
+                        continue
+                    if target_idx < len(targets) - 1:
+                        # Can't reach this waypoint: go on to the next one
+                        state = State.LOAD_NEXT
+                        continue
+                if state == State.FORWARD:
+                    state = State.TURN      # re-aim before driving on
+                continue
+
             left_motor.run_forever(speed_sp=speed_left)
             right_motor.run_forever(speed_sp=speed_right)
             

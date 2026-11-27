@@ -23,6 +23,13 @@ TURN_SPEED_MIN = 150 # min wheel speed while rotating in place (avoids crawling)
 FWD_TURN_MAX = 500 # max steering correction while driving forward
 FWD_MIN_SCALE = 0.25 # forward speed is scaled by cos(angle error), but never
                      # below this fraction, so the robot arcs instead of stopping
+STUCK_TICKS = 15 # stuck check looks at the last this many loop ticks (~1.5-2 s):
+STUCK_SPEED_MIN = 150 # ... wheels asked for at least this on average,
+STUCK_DISTANCE = 40 # ... but the robot moved less than this (mm)
+STUCK_ANGLE = 8 # ... and turned less than this (deg)
+STUCK_BACKUP_SPEED = 300 # then back off at this wheel speed ...
+STUCK_BACKUP_TIME = 0.8 # ... for this long (s)
+STUCK_MAX_RETRIES = 2 # stuck more often on one trip: skip the waypoint / pickup
 BLOCK_CLEARANCE = 200 # sidestep blocks that a leg passes closer than this (mm):
                       # half the robot's width + half a block + some margin
 BLOCK_DETOUR_DEPTH = 3 # max nested sidesteps per leg (blocks next to blocks)
