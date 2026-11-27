@@ -130,10 +130,15 @@ def forward_speeds(distance, angle, turn_max=FWD_TURN_MAX):
     return forward - turn, forward + turn
 
 # robot location and block location are dicts given from request
+settle = []     # move_to_grapple: (time, error, lateral) read while standing lined up
+
 def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DISTANCE):
     """
-    Line up so the block is grapple_distance (+- GRAPPLE_DISTANCE_TOL) straight
-    ahead, slowly so the position from the server (which lags) stays valid.
+    Line up so the block is grapple_distance (+- GRAPPLE_DISTANCE_TOL) away and
+    at most GRAPPLE_LATERAL_TOL off the grapple's centre line. Once lined up,
+    stand still for GRAPPLE_SETTLE_TIME and grab only if the average of the
+    readings taken meanwhile still holds: the server's position lags (readings
+    taken while moving are out of date) and is noisy (one reading can be off).
     Returns (speed_left, speed_right, grapple).
     """
     robot_point = Point(robot_location['position'])
@@ -141,8 +146,27 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
     robot_dir = robot_location['dir']
 
     distance = get_distance(robot_point, block_point)
-    angle = get_angle(robot_point, robot_dir, block_point)  # robot heading -> block
+    # robot heading -> block, corrected for a grapple/marker that sits off-centre
+    angle = get_angle(robot_point, robot_dir, block_point) - GRAPPLE_ANGLE_OFFSET
     error = distance - grapple_distance
+    lateral = distance * math.sin(math.radians(angle))  # block's offset from the centre line
+
+    if settle and time() - settle[-1][0] > 0.5:
+        del settle[:]   # left over from an earlier, interrupted grab attempt
+    in_range = abs(error) <= GRAPPLE_DISTANCE_TOL
+    if settle or (in_range and abs(lateral) <= GRAPPLE_LATERAL_TOL):
+        # Lined up (or checking it): stand still and collect readings
+        settle.append((time(), error, lateral))
+        if settle[-1][0] - settle[0][0] < GRAPPLE_SETTLE_TIME:
+            return 0, 0, False
+        error = sum(r[1] for r in settle) / len(settle)
+        lateral = sum(r[2] for r in settle) / len(settle)
+        del settle[:]
+        if abs(error) <= GRAPPLE_DISTANCE_TOL and abs(lateral) <= GRAPPLE_LATERAL_TOL:
+            return 0, 0, True
+        # Not lined up after all: correct using the averaged reading
+        in_range = abs(error) <= GRAPPLE_DISTANCE_TOL
+        angle = math.degrees(math.asin(max(-1, min(1, lateral / max(distance, 1)))))
 
     if error < -GRAPPLE_DISTANCE_TOL:
         # Overshot: back straight up (the angle is unreliable this close)
@@ -150,15 +174,12 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
         back = min(back, -GRAPPLE_SPEED_MIN)
         return back, back, False
 
-    in_range = error <= GRAPPLE_DISTANCE_TOL
     turn = PID_frwd_turn.update(measurement=angle)
-    if abs(angle) > (ANGLE_TOLERANCE if in_range else ANGLE_TOLERANCE_FORWARD):
-        # Facing the wrong way: rotate in place, but not so slow it stalls
+    if in_range or abs(angle) > ANGLE_TOLERANCE_FORWARD:
+        # Right distance but off to the side, or facing the wrong way:
+        # rotate in place, but not so slow it stalls
         turn = math.copysign(max(abs(turn), GRAPPLE_SPEED_MIN), turn)
         return -turn, turn, False
-
-    if in_range:
-        return 0, 0, True
 
     # Roughly facing the block: creep closer while steering
     forward = min(max(error * GRAPPLE_APPROACH_KP, GRAPPLE_SPEED_MIN), GRAPPLE_APPROACH_SPEED)

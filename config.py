@@ -13,7 +13,6 @@ TOLERANCE_MID = 260 # Same for intermediate waypoints: switching to the next leg
                     # a bit early lets the robot round the corner without stopping
 PASS_RADIUS = 450 # An intermediate waypoint that is already behind the robot
                   # and closer than this counts as reached (no spinning back)
-ANGLE_TOLERANCE = 10 # grapple only: how close to the angle we need to be
 ANGLE_TOLERANCE_FORWARD = 50 # grapple only: drive toward the block when the
                              # angle error is below this
 ANGLE_TURN_ENTER = 75 # while driving, stop and rotate in place only when the
@@ -43,8 +42,13 @@ LEG_PENALTY = 0.5 # path finding: extra cost (in cells) per waypoint, so a route
                   # only adds a stop/turn when it is at least this much shorter
 GRAPPLE_DISTANCE = 150 # distance to the block at which we rotate and grab
 GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
-GRAPPLE_DISTANCE_TOL = 40 # grab only when the block is GRAPPLE_DISTANCE +- this
+GRAPPLE_DISTANCE_TOL = 15 # grab only when the block is GRAPPLE_DISTANCE +- this
                           # away (closer: back up first, it would be under the arm)
+GRAPPLE_LATERAL_TOL = 10 # ... and at most this far (mm) off the grapple's centre line
+GRAPPLE_SETTLE_TIME = 0.3 # ... still true after standing still this long (s): the
+                          # server position lags, readings while moving are stale
+GRAPPLE_ANGLE_OFFSET = 0 # deg; if grabs always miss to one side, the grapple or the
+                         # camera marker is off-centre: + aims more left, - more right
 GRAPPLE_START_DISTANCE = 600 # on the last leg, switch to the grab approach once
                              # the block is this close
 GRAPPLE_APPROACH_KP = 3 # grab approach: wheel speed per mm of distance error
