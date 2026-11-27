@@ -37,6 +37,12 @@ NUM_CELLS_HEIGHT = 4
 CELL_WIDTH = 10
 CELL_HEIGHT = 10
 
+# Game mode: "builder" (brings bricks to its base) or
+# "naturalist" (plants trees from its base onto brick cells)
+ROLE = "builder"
+BUILDER_BASE = [(6, 1), (6, 2)]      # cells (x, y)
+NATURALIST_BASE = [(0, 1), (0, 2)]   # cells (x, y), the tree supply
+
 # PID parameters
 # Pid for turning speed
 # ~ PID_TURN_KP = -2

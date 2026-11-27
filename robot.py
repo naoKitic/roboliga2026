@@ -238,6 +238,25 @@ try:
          
         targets = board.get_path()
         target = None
+
+        if targets is None:
+            # Naturalist with nothing to plant (supply empty / no target):
+            # wait and look again
+            stop_motors()
+            print("Nothing to plant, waiting...")
+            sleep(1)
+            game_state = request_state(conn)
+            check_game_on(game_state)
+            game_state = check_game_pause(game_state)
+            check_game_time(game_state)
+            check_robot(game_state)
+            check_button()
+            board.update(game_state)
+            continue
+
+        # Naturalist carrying a tree: the last waypoint is the cell to plant
+        # in, which is approached in PLACE instead of driven onto
+        is_place_path = ROLE == "naturalist" and not is_block_path
         
         if len(targets) >= 2:
             targets_raw = []
@@ -253,6 +272,9 @@ try:
             target = targets[1]
         else:
             raise Exception("Path needs at least a start and a target")
+
+        if is_place_path and len(targets) == 2:
+            state = State.PLACE
 
 
         speed_left = 0
@@ -328,6 +350,9 @@ try:
                 else:
                     target = targets[target_idx]
                     print(f"Next target is ({target.x},{target.y})")
+                    if is_place_path and target_idx == len(targets) - 1:
+                        state = State.PLACE
+                        continue
                     # Only rotate in place for a sharp corner; otherwise curve
                     # into the next leg without stopping.
                     if abs(get_angle(curr, robot_dir, target)) > ANGLE_TURN_ENTER:
@@ -385,13 +410,36 @@ try:
                 robot_location = game_state['robots'][ROBOT_ID]
                 # board.curr uses the same ids find_next picked the block by
                 
-                block_location = board.curr['construction_material'][board.next_block['id']]
+                block_location = board.curr[board.next_block['key']][board.next_block['id']]
                 speed_left, speed_right, grapple = move_to_grapple(robot_location, block_location)
 
                 if grapple:
                     # Stop the wheels first: do_grapple blocks for a while
                     stop_motors()
                     do_grapple(medium_motor)
+                    if ROLE == "naturalist":
+                        board.carrying_id = board.next_block['id']
+                    arrived = True
+                    continue
+
+            elif state == State.PLACE:
+                if state_changed:
+                    PID_frwd_base.reset()
+                    PID_frwd_turn.reset()
+
+                # Stop GRAPPLE_DISTANCE before the cell centre, facing it, and
+                # release: the tree lands where a grabbed object would be,
+                # i.e. near the centre of the target cell
+                robot_location = game_state['robots'][ROBOT_ID]
+                cell_centre = {'position': {'x': target.x, 'y': target.y}}
+                speed_left, speed_right, release = move_to_grapple(robot_location, cell_centre)
+
+                if release:
+                    stop_motors()
+                    reset_grapple(medium_motor)
+                    print(f"Planted tree at ({target.x},{target.y})")
+                    board.carrying_id = None
+                    is_block_path = True
                     arrived = True
                     continue
 

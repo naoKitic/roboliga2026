@@ -34,3 +34,4 @@ class State(Enum):
     TURN = 2
     LOAD_NEXT = 3
     GRAB_BLOCK = 4
+    PLACE = 5       # naturalist: face the target cell and drop the tree
