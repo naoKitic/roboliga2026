@@ -6,11 +6,23 @@ SPEED_MAX = 1000 # Max allowed speed by any of the motors
 SPEED_BASE_MAX = 1000 # Max allowed speed when going forward. Set lower than 
                      # speed max to allow turning at this speed
                      
-TOLERANCE = 200 # How close x and y should be to be at that point
-ANGLE_TOLERANCE = 10 # how close to the angle we need to be to start
-                      # moving forward
-ANGLE_TOLERANCE_FORWARD = 50 # while driving forward, only stop and turn again
-                             # when the angle error exceeds this (hysteresis)
+TOLERANCE = 200 # How close x and y should be to the FINAL waypoint
+TOLERANCE_MID = 260 # Same for intermediate waypoints: switching to the next leg
+                    # a bit early lets the robot round the corner without stopping
+PASS_RADIUS = 450 # An intermediate waypoint that is already behind the robot
+                  # and closer than this counts as reached (no spinning back)
+ANGLE_TOLERANCE = 10 # grapple only: how close to the angle we need to be
+ANGLE_TOLERANCE_FORWARD = 50 # grapple only: drive toward the block when the
+                             # angle error is below this
+ANGLE_TURN_ENTER = 75 # while driving, stop and rotate in place only when the
+                      # angle error exceeds this ...
+ANGLE_TURN_EXIT = 25  # ... and keep rotating until it is below this (hysteresis)
+NEAR_TARGET_RADIUS = 350 # closer than this to a waypoint never rotate in place
+                         # (angle to a nearby point swings wildly)
+TURN_SPEED_MIN = 150 # min wheel speed while rotating in place (avoids crawling)
+FWD_TURN_MAX = 500 # max steering correction while driving forward
+FWD_MIN_SCALE = 0.25 # forward speed is scaled by cos(angle error), but never
+                     # below this fraction, so the robot arcs instead of stopping
 GRAPPLE_DISTANCE = 250 # distance to the block at which we rotate and grab
 GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
 
@@ -28,7 +40,9 @@ CELL_HEIGHT = 10
 # ~ PID_TURN_INT_MAX = 100
 
 # Obračanje na mestu in zavijanje med vožnjo naravnost
-PID_TURN_KP = -2.0
+PID_TURN_KP = -4.0        # rotating in place
+PID_FWD_TURN_KP = -5.0    # steering while driving forward (needs to be strong
+                          # enough to actually curve at full speed)
 PID_TURN_KI = -0.5
 PID_TURN_KD = 0.0
 PID_TURN_INT_MAX = 100

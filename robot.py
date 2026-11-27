@@ -106,6 +106,22 @@ def do_grapple(medium_motor):
     medium_motor.on_for_degrees(speed=-50, degrees=160, brake=True, block=True)
     sleep(0.5)
     
+def forward_speeds(distance, angle):
+    """
+    Wheel speeds (left, right) for driving toward a point while steering.
+    The forward speed is shrunk with the heading error and capped so that the
+    steering correction never gets clipped by SPEED_MAX - that way the robot
+    curves toward the target instead of having to stop and rotate.
+    """
+    base = PID_frwd_base.update(measurement=distance)
+    turn = PID_frwd_turn.update(measurement=angle)
+    base = min(max(base, -SPEED_BASE_MAX), SPEED_BASE_MAX)
+    turn = min(max(turn, -FWD_TURN_MAX), FWD_TURN_MAX)
+
+    forward = -base * max(FWD_MIN_SCALE, math.cos(math.radians(min(abs(angle), 90))))
+    forward = min(forward, SPEED_MAX - abs(turn))
+    return forward - turn, forward + turn
+
 # robot location and block location are dicts given from request
 def move_to_grapple(robot_location, block_location):
     robot_point = Point(robot_location['position'])
@@ -121,11 +137,7 @@ def move_to_grapple(robot_location, block_location):
 
     if distance > GRAPPLE_DISTANCE and abs(angle) <= ANGLE_TOLERANCE_FORWARD:
         # Far and roughly facing the block: drive toward it
-        base = PID_frwd_base.update(measurement=distance)
-        turn = PID_frwd_turn.update(measurement=angle)
-        base = min(max(base, -SPEED_BASE_MAX), SPEED_BASE_MAX)
-        speed_right = -base + turn
-        speed_left = -base - turn
+        speed_left, speed_right = forward_speeds(distance, angle)
     elif abs(angle) > ANGLE_TOLERANCE:
         # Close enough, or facing the wrong way: rotate in place until the
         # front faces the block
@@ -157,7 +169,7 @@ PID_frwd_base = PID(
 # Pid for turning while going forward
 PID_frwd_turn = PID(
     setpoint=0,
-    Kp=PID_TURN_KP,
+    Kp=PID_FWD_TURN_KP,
     Ki=PID_TURN_KI,
     Kd=PID_TURN_KD,
     integral_limit=PID_TURN_INT_MAX)
@@ -281,10 +293,20 @@ try:
 
             # Only waypoint-following states can "arrive"; GRAB_BLOCK must not be
             # overridden while we're still standing on the last waypoint.
-            if state in (State.TURN, State.FORWARD) and \
-                    abs(curr.x - target.x) <= TOLERANCE and abs(curr.y - target.y) <= TOLERANCE:
-                print(f"Arrived at ({target.x},{target.y})!")
-                state = State.LOAD_NEXT
+            if state in (State.TURN, State.FORWARD):
+                is_last = target_idx >= len(targets) - 1
+                tol = TOLERANCE if is_last else TOLERANCE_MID
+                reached = abs(curr.x - target.x) <= tol and abs(curr.y - target.y) <= tol
+                if not reached and not is_last:
+                    # Intermediate waypoint we already drove past (it is behind us,
+                    # relative to the leg direction): don't turn around for it.
+                    prev = targets[target_idx - 1]
+                    behind = (target.x - curr.x) * (target.x - prev.x) + \
+                             (target.y - curr.y) * (target.y - prev.y) < 0
+                    reached = behind and get_distance(curr, target) <= PASS_RADIUS
+                if reached:
+                    print(f"Arrived at ({target.x},{target.y})!")
+                    state = State.LOAD_NEXT
 
             if state == State.LOAD_NEXT:
                 target_idx += 1
@@ -302,8 +324,15 @@ try:
                 else:
                     target = targets[target_idx]
                     print(f"Next target is ({target.x},{target.y})")
-                    PID_turn.reset()    # state may stay TURN, so reset explicitly
-                    state = State.TURN
+                    # Only rotate in place for a sharp corner; otherwise curve
+                    # into the next leg without stopping.
+                    if abs(get_angle(curr, robot_dir, target)) > ANGLE_TURN_ENTER:
+                        PID_turn.reset()    # state may stay TURN, so reset explicitly
+                        state = State.TURN
+                    else:
+                        PID_frwd_base.reset()
+                        PID_frwd_turn.reset()
+                        state = State.FORWARD
                     continue
                     
             elif state == State.IDLE: 
@@ -318,10 +347,13 @@ try:
                 angle = get_angle(curr, robot_dir, target)
                 turn = PID_turn.update(measurement=angle)
                 
-                if abs(angle) <= ANGLE_TOLERANCE_FORWARD:
+                if abs(angle) <= ANGLE_TURN_EXIT:
                     state = State.FORWARD
                     continue
-                
+
+                # Don't crawl: keep a minimum rotation speed
+                if abs(turn) < TURN_SPEED_MIN:
+                    turn = math.copysign(TURN_SPEED_MIN, turn)
                 speed_left = -turn
                 speed_right = turn
                 
@@ -332,17 +364,15 @@ try:
 
                 angle = get_angle(curr, robot_dir, target)
 
-                if abs(angle) > ANGLE_TOLERANCE_FORWARD:
+                distance = get_distance(curr, target)
+
+                # Rotate in place only for a really big heading error, and
+                # never right next to the waypoint (the angle is meaningless there)
+                if abs(angle) > ANGLE_TURN_ENTER and distance > NEAR_TARGET_RADIUS:
                     state = State.TURN
                     continue
 
-                distance = get_distance(curr, target)
-                base = PID_frwd_base.update(measurement=distance)
-                turn = PID_frwd_turn.update(measurement=angle)
-                base = min(max(base, -SPEED_BASE_MAX),
-                            SPEED_BASE_MAX)
-                speed_right = -base + turn
-                speed_left = -base - turn
+                speed_left, speed_right = forward_speeds(distance, angle)
             elif state == State.GRAB_BLOCK:
                 if state_changed:
                     PID_frwd_base.reset()
