@@ -8,6 +8,10 @@ from math import floor, sqrt
 import copy
 
 class Waypoint():
+
+    # Points for collecting a block. A tree on the block's cell is subtracted
+    # (tree -1, cherry -2, see update()).
+    POINTS_BLOCK = {'wood': 2, 'steel': 4}
     
     def __init__(self):
         # On init create a 2D binary table which is a graph that represents
@@ -28,6 +32,8 @@ class Waypoint():
         self.next_path = None
         self.next_block = None
         self.OBSTACLES = (-1, -2)
+       self.tree_penalty = {}
+        self._passable = set()
 
     def __str__(self):
         return "\n".join(
@@ -35,6 +41,8 @@ class Waypoint():
         )
     
     def _is_obstacle(self, x, y):
+        if (x, y) in self._passable:
+            return False
         return self.board[y][x] in self.OBSTACLES
             
     def coord_to_map(self, coord):
@@ -66,6 +74,7 @@ class Waypoint():
             'trees' : {}
         }
         self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
+        self.tree_penalty = {}
         self.curr_robot = Point(new['robots'][ROBOT_ID]['position'])
 
         for key, blocks in new['objects'].items():
@@ -97,6 +106,8 @@ class Waypoint():
 
                 cell = self.board[new_coords.y][new_coords.x]
                 if curr_val < 0:
+                    pos = (new_coords.x, new_coords.y)
+                    self.tree_penalty[pos] = min(curr_val, self.tree_penalty.get(pos, 0))
                     if cell > 0:
                         self.board[new_coords.y][new_coords.x] = curr_val
                     elif curr_val < cell:
@@ -133,18 +144,14 @@ class Waypoint():
                 if not self.line_of_sight(a, b):
                     return False
 
-        return True
-    
-    def noPathFound(self):      # TODO: move green or end game
-        raise Exception("No path found")
+        return True        
 
-    
     def get_path(self):
         if self.curr_path is None and self.next_path is None:
             self.find_next(self.coord_to_map(self.curr_robot))
 
         if self.curr_path is None:
-            self.noPathFound()
+            raise Exception("No path found")
 
         path = self.curr_path
         self.curr_path = self.next_path
@@ -166,6 +173,12 @@ class Waypoint():
 
         for key, block in self.curr["construction_material"].items():
             candidate = self.coord_to_map(Point({'x': block["position"]["x"], 'y': block["position"]["y"]}))
+
+            self._passable = {(candidate.x, candidate.y)}
+
+            points = self.block_points(block, candidate)
+            if points <= 0:
+                continue
 
             candidate_path_to_base_1 = self.find_path(candidate, self.base[0])
             candidate_path_to_base_2 = self.find_path(candidate, self.base[1])
@@ -189,8 +202,7 @@ class Waypoint():
             simp_cand_path_to_block = self.simplify_path(candidate_path_to_block)
             candidate_dist += self.calc_path_dist(simp_cand_path_to_block)
 
-            if (self.board[candidate.y][candidate.x] == 2):     # is superblock
-                candidate_dist /= 2
+            candidate_dist /= points
             if candidate_dist < min_var:
                 min_var = candidate_dist
                 next_block = {
@@ -203,6 +215,13 @@ class Waypoint():
         self.curr_path = curr_path_to_block
         self.next_path = curr_path_to_base
         self.next_block = next_block
+        # Keep the chosen block's cell enterable so is_same_path accepts its own route
+        self._passable = set() if next_block is None else {(next_block['location'].x, next_block['location'].y)}
+
+    def block_points(self, block, cell: Point):
+        """Points for collecting this block: block value + the tree's penalty on its cell."""
+        points = self.POINTS_BLOCK.get(block["type"])
+        return points + self.tree_penalty.get((cell.x, cell.y), 0)
 
 
     def calc_path_dist(self, simp_cand_path):
@@ -233,7 +252,7 @@ class Waypoint():
                 return None
         # The goal must be free. The start may be marked as an obstacle (an
         # object lies in the cell the robot is standing in) - we are already there.
-        if self.board[end[1]][end[0]] in self.OBSTACLES:
+        if self._is_obstacle(end[0], end[1]):
             return None
 
         queue = deque([start])
@@ -261,7 +280,7 @@ class Waypoint():
                 next_point = (new_x, new_y)
                 if not (0 <= new_x < cols and 0 <= new_y < rows):
                     continue
-                if self.board[new_y][new_x] in self.OBSTACLES:
+                if self._is_obstacle(new_x, new_y):
                     continue
                 if next_point in visited:
                     continue

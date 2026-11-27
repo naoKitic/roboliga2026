@@ -233,5 +233,69 @@ class TestWithFindPathAndUpdate(unittest.TestCase):
             self.assertNotIn(c, [(1, 0), (1, 1), (1, 2)], "find_path went through a tree")
 
 
+class TestBlockOnTree(unittest.TestCase):
+
+    def state(self, blocks, trees):
+        from config import ROBOT_ID
+        def obj(kind, items):
+            return {i: {"id": i, "type": t, "position": {"x": x, "y": y}} for i, (t, x, y) in items.items()}
+        return {
+            "robots": {ROBOT_ID: {"position": {"x": 300, "y": 300}, "dir": 0}},
+            "objects": {"construction_material": obj("m", blocks), "trees": obj("t", trees)},
+        }
+
+    def test_block_on_tree_is_still_a_target(self):
+        wp = Waypoint()
+        # wood and tree both in cell (2, 1)
+        wp.update(self.state({"b": ("wood", 1300, 800)}, {"t": ("apple", 1300, 800)}))
+        self.assertEqual(wp.board[1][2], -1)          # cell stays an obstacle
+        wp.find_next(wp.coord_to_map(wp.curr_robot))
+        self.assertEqual(wp.next_block["id"], "b")
+        self.assertEqual(coords(wp.curr_path)[-1], (2, 1))
+        self.assertEqual(coords(wp.next_path)[0], (2, 1))
+
+    def test_only_the_target_cell_is_enterable(self):
+        wp = Waypoint()
+        wp.update(self.state({"b": ("wood", 1300, 800)}, {"t": ("apple", 1300, 800)}))
+        wp.find_next(wp.coord_to_map(wp.curr_robot))
+        # The cell is only the end of the way to the block / start of the way to the base
+        self.assertNotIn((2, 1), coords(wp.curr_path)[:-1])
+        self.assertNotIn((2, 1), coords(wp.next_path)[1:])
+        # A route to anything else must go around it, even after a replan cleared nothing
+        wp._passable = set()
+        self.assertNotIn((2, 1), coords(wp.find_path(P(0, 1), P(4, 1))))
+
+    def test_is_same_path_accepts_own_route(self):
+        wp = Waypoint()
+        wp.update(self.state({"b": ("wood", 1300, 800)}, {"t": ("apple", 1300, 800)}))
+        wp.find_next(wp.coord_to_map(wp.curr_robot))
+        self.assertTrue(wp.is_same_path())
+
+    def test_block_without_tree_preferred_over_block_under_tree(self):
+        wp = Waypoint()
+        # Two wood blocks, same distance from the robot; one under a tree
+        wp.update(self.state(
+            {"a": ("wood", 300, 1300), "b": ("wood", 1300, 300)},
+            {"t": ("apple", 1300, 300)}))
+        wp.find_next(wp.coord_to_map(wp.curr_robot))
+        self.assertEqual(wp.next_block["id"], "a")
+
+    def test_steel_under_tree_beats_far_wood(self):
+        wp = Waypoint()
+        wp.update(self.state(
+            {"s": ("steel", 1300, 300), "w": ("wood", 2300, 300)},
+            {"t": ("apple", 1300, 300)}))
+        wp.find_next(wp.coord_to_map(wp.curr_robot))
+        self.assertEqual(wp.next_block["id"], "s")      # 4 - 1 = 3 points
+
+    def test_wood_under_cherry_is_skipped(self):
+        wp = Waypoint()
+        wp.update(self.state(
+            {"w": ("wood", 1300, 300), "x": ("wood", 2800, 1800)},
+            {"t": ("cherry", 1300, 300)}))               # 2 - 2 = 0 points
+        wp.find_next(wp.coord_to_map(wp.curr_robot))
+        self.assertEqual(wp.next_block["id"], "x")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
