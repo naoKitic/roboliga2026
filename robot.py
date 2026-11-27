@@ -297,7 +297,11 @@ try:
                     targets_coords = board.coord_to_map(target_raw)
                     print(str(targets_coords.x) + ", " + str(targets_coords.y))
 
-            targets = targets_raw
+            # Start from where we really are, then sidestep blocks on the way
+            # (the block we go for / carry is not one to avoid)
+            targets_raw[0] = board.curr_robot
+            skip = (board.next_block['id'],) if board.next_block else ()
+            targets = board.detour(targets_raw, skip_ids=skip)
             target = targets[1]
         else:
             raise Exception("Path needs at least a start and a target")

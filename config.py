@@ -23,6 +23,9 @@ TURN_SPEED_MIN = 150 # min wheel speed while rotating in place (avoids crawling)
 FWD_TURN_MAX = 500 # max steering correction while driving forward
 FWD_MIN_SCALE = 0.25 # forward speed is scaled by cos(angle error), but never
                      # below this fraction, so the robot arcs instead of stopping
+BLOCK_CLEARANCE = 200 # sidestep blocks that a leg passes closer than this (mm):
+                      # half the robot's width + half a block + some margin
+BLOCK_DETOUR_DEPTH = 3 # max nested sidesteps per leg (blocks next to blocks)
 LEG_PENALTY = 0.5 # path finding: extra cost (in cells) per waypoint, so a route
                   # only adds a stop/turn when it is at least this much shorter
 GRAPPLE_DISTANCE = 250 # distance to the block at which we rotate and grab

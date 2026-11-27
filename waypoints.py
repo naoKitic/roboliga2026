@@ -415,6 +415,69 @@ class Waypoint():
         return self.path_to(self.routes(start), end)
 
 
+    def detour(self, points, skip_ids=()):
+        """
+        World-coord path -> the same path plus sidesteps around blocks.
+        A leg passing within BLOCK_CLEARANCE of a block gets two points beside
+        it, so the robot drives past the block instead of pushing it. Blocks in
+        the first/last cell (stood on / picked up) and skip_ids are ignored.
+        Only geometry per leg and block - no grid search, cheap on the EV3.
+        """
+        ends = (self.coord_to_map(points[0]), self.coord_to_map(points[-1]))
+        blocks = [Point(b["position"]) for i, b in self.curr["construction_material"].items()
+                  if i not in skip_ids and self.coord_to_map(Point(b["position"])) not in ends]
+        out = [points[0]]
+        for p in points[1:]:
+            out += self._detour_leg(out[-1], p, blocks, BLOCK_DETOUR_DEPTH)
+        return out
+
+    def _detour_leg(self, a, d, blocks, depth):
+        """Points after a, up to and including d, sidestepping the first block hit."""
+        length = sqrt((d.x - a.x) ** 2 + (d.y - a.y) ** 2)
+        if depth == 0 or length == 0:
+            return [d]
+        ux, uy = (d.x - a.x) / length, (d.y - a.y) / length     # along the leg
+        nx, ny = -uy, ux                                         # sideways
+        c = BLOCK_CLEARANCE
+
+        # First block (along the leg) that the robot would hit
+        hit = None
+        for b in blocks:
+            along = (b.x - a.x) * ux + (b.y - a.y) * uy
+            side = (b.x - a.x) * nx + (b.y - a.y) * ny
+            # c - 1: a sidestep leg runs exactly c from its block, don't re-hit it
+            if 0 < along < length and abs(side) < c - 1 and (hit is None or along < hit[0]):
+                hit = (along, side)
+        if hit is None:
+            return [d]
+
+        along, side = hit
+        # Pass the block on the side the leg already leans to, else the other
+        for s in ((-1, 1) if side > 0 else (1, -1)):
+            lat = side + s * c
+            p1 = Point({'x': a.x + ux * max(along - c, 0) + nx * lat,
+                        'y': a.y + uy * max(along - c, 0) + ny * lat})
+            p2 = Point({'x': a.x + ux * min(along + c, length) + nx * lat,
+                        'y': a.y + uy * min(along + c, length) + ny * lat})
+            if self._segment_free(a, p1) and self._segment_free(p1, p2) and self._segment_free(p2, d):
+                return (self._detour_leg(a, p1, blocks, depth - 1)
+                        + self._detour_leg(p1, p2, blocks, depth - 1)
+                        + self._detour_leg(p2, d, blocks, depth - 1))
+        return [d]      # no room on either side (trees/wall): drive through
+
+    def _segment_free(self, a, b, step=100):
+        """World segment stays on the board and out of tree cells."""
+        n = max(1, int(sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2) // step))
+        for i in range(n + 1):
+            x = a.x + (b.x - a.x) * i / n
+            y = a.y + (b.y - a.y) * i / n
+            if not (50 <= x <= 50 + 500 * NUM_CELLS_WIDTH and 50 <= y <= 50 + 500 * NUM_CELLS_HEIGHT):
+                return False
+            cell = self.coord_to_map(Point({'x': x, 'y': y}))
+            if cell.x >= NUM_CELLS_WIDTH or cell.y >= NUM_CELLS_HEIGHT or self._is_obstacle(cell.x, cell.y):
+                return False
+        return True
+
     def cells_between(self, a: Point, b: Point):
         """
         Cells the robot goes over between a and b (a and b not included):

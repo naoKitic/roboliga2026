@@ -183,6 +183,72 @@ class TestFindNext(unittest.TestCase):
         self.assertNotIn((2, 0), coords(to_block))
 
 
+class TestDetour(unittest.TestCase):
+
+    def board(self, blocks=(), trees=()):
+        """blocks/trees: (id, x, y) in world coords."""
+        from config import ROBOT_ID
+        wp = Waypoint(role="builder")
+        wp.update({"robots": {ROBOT_ID: {"position": {"x": 300, "y": 300}, "dir": 0}},
+                   "objects": {
+                       "construction_material": {i: {"id": i, "type": "wood", "position": {"x": x, "y": y}}
+                                                 for i, x, y in blocks},
+                       "trees": {i: {"id": i, "type": "tree", "position": {"x": x, "y": y}}
+                                 for i, x, y in trees}}})
+        return wp
+
+    def min_clearance(self, path, bx, by):
+        from math import hypot
+        best = float("inf")
+        for a, b in zip(path, path[1:]):
+            for i in range(101):
+                x = a.x + (b.x - a.x) * i / 100
+                y = a.y + (b.y - a.y) * i / 100
+                best = min(best, hypot(x - bx, y - by))
+        return best
+
+    def test_clear_leg_is_unchanged(self):
+        wp = self.board(blocks=[("b", 1800, 1300)])
+        path = [P(300, 300), P(3300, 300)]
+        self.assertEqual(coords(wp.detour(path)), coords(path))
+
+    def test_sidesteps_block_on_the_leg(self):
+        from config import BLOCK_CLEARANCE
+        wp = self.board(blocks=[("b", 1800, 330)])
+        path = wp.detour([P(300, 300), P(3300, 300)])
+        self.assertEqual(len(path), 4)                       # two points beside it
+        self.assertGreaterEqual(self.min_clearance(path, 1800, 330), BLOCK_CLEARANCE - 2)
+        self.assertLess(max(p.y for p in path[1:-1]), 300)    # passes on the near side
+        self.assertGreater(min(p.y for p in path), 300 - 2 * BLOCK_CLEARANCE)  # small detour
+
+    def test_ignores_target_and_end_cells(self):
+        wp = self.board(blocks=[("target", 1800, 300), ("in_goal_cell", 3200, 300)])
+        path = [P(300, 300), P(3300, 300)]
+        self.assertEqual(len(wp.detour(path, skip_ids=("target",))), 2)
+
+    def test_other_side_when_a_tree_is_in_the_way(self):
+        # Leg along y=600 (just inside row 1), block just past it; the near
+        # side would dip into row 0, which is all trees -> go the other way
+        wp = self.board(blocks=[("b", 1800, 630)],
+                        trees=[("t%d" % x, 300 + 500 * x, 300) for x in range(7)])
+        path = wp.detour([P(300, 600), P(3300, 600)])
+        self.assertEqual(len(path), 4)
+        self.assertGreater(min(p.y for p in path[1:-1]), 600)
+
+    def test_two_blocks_in_a_row(self):
+        from config import BLOCK_CLEARANCE
+        wp = self.board(blocks=[("a", 1300, 1300), ("b", 2300, 1290)])
+        path = wp.detour([P(300, 1300), P(3300, 1300)])
+        for bx, by in ((1300, 1300), (2300, 1290)):
+            self.assertGreaterEqual(self.min_clearance(path, bx, by), BLOCK_CLEARANCE - 2)
+
+    def test_no_room_drives_through(self):
+        # Block hugging the board edge with trees on the other side: keep the leg
+        wp = self.board(blocks=[("b", 1800, 100)],
+                        trees=[("t%d" % x, 300 + 500 * x, 800) for x in range(7)])
+        self.assertEqual(len(wp.detour([P(300, 300), P(3300, 300)])), 2)
+
+
 class TestWithUpdate(unittest.TestCase):
 
     def test_update_marks_trees_and_find_path_avoids_them(self):
