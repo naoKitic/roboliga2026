@@ -23,6 +23,10 @@ NEAR_TARGET_RADIUS = 350 # closer than this to a waypoint never rotate in place
                          # (angle to a nearby point swings wildly)
 TURN_SPEED_MIN = 150 # min wheel speed while rotating in place (avoids crawling)
 FWD_TURN_MAX = 500 # max steering correction while driving forward
+CARRY_ANGLE_TURN_ENTER = 30 # carrying a block: turn in place above this heading
+CARRY_ANGLE_TURN_EXIT = 10  # error, until below this, then drive straight & fast
+CARRY_TURN_SPEED_MAX = 250  # carrying: max wheel speed turning in place (block grip)
+CARRY_FWD_TURN_MAX = 200    # carrying: max steering correction while driving
 FWD_MIN_SCALE = 0.25 # forward speed is scaled by cos(angle error), but never
                      # below this fraction, so the robot arcs instead of stopping
 STUCK_TIME = 1.5 # stuck check looks at the last this many seconds:
@@ -94,7 +98,8 @@ SERVER_URL = "192.168.1.137:8088/game/"
 GAME_ID = "66fc"
 
 # For testing using odometry, will not be used in the actual setting 
-TEST_MODE = True
+DEBUG_PRINTS = True # status prints (every tick too); set False for matches,
+                    # printing on the EV3 console is slow
 UNIT_LEN = 2.208333333
 ROBOT_WIDTH = 14.5 # width of the robot
 ROBOT_LEN = 20 # length of the robot
