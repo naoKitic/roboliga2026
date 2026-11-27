@@ -109,7 +109,6 @@ def reset_grapple(medium_motor):
 
 def do_grapple(medium_motor):
     move_grapple(medium_motor, GRAPPLE_DOWN)
-    sleep(0.2)
     
 def forward_speeds(distance, angle):
     """
@@ -174,22 +173,24 @@ def target_item(game_state):
 
 def is_stuck(history):
     """
-    history: (x, y, dir, speed_left, speed_right) of the last commanded ticks.
-    Stuck = we kept asking the wheels for real speed, but the camera saw the
-    robot neither move nor turn (wall, another robot, caught on something).
+    history: (time, x, y, dir, speed_left, speed_right) per commanded tick.
+    Stuck = for STUCK_TIME we kept asking the wheels for real speed, but the
+    camera saw the robot neither move nor turn (wall, robot, caught on something).
     """
-    if len(history) < history.maxlen:
+    while len(history) > 2 and history[-1][0] - history[1][0] >= STUCK_TIME:
+        history.popleft()       # keep just over STUCK_TIME of history
+    if history[-1][0] - history[0][0] < STUCK_TIME:
         return False
-    x0, y0, d0 = history[0][:3]
-    x1, y1, d1 = history[-1][:3]
-    effort = sum(abs(h[3]) + abs(h[4]) for h in history) / (2 * len(history))
+    x0, y0, d0 = history[0][1:4]
+    x1, y1, d1 = history[-1][1:4]
+    effort = sum(abs(h[4]) + abs(h[5]) for h in history) / (2 * len(history))
     moved = math.hypot(x1 - x0, y1 - y0)
     turned = abs((d1 - d0 + 180) % 360 - 180)
     return effort >= STUCK_SPEED_MIN and moved < STUCK_DISTANCE and turned < STUCK_ANGLE
 
 def unstick(history):
     """Back off opposite to the way we were pushing, then stop."""
-    push = sum(h[3] + h[4] for h in history)
+    push = sum(h[4] + h[5] for h in history)
     speed = -STUCK_BACKUP_SPEED if push >= 0 else STUCK_BACKUP_SPEED
     left_motor.run_forever(speed_sp=speed)
     right_motor.run_forever(speed_sp=speed)
@@ -289,8 +290,8 @@ try:
         state = State.FORWARD
         state_old = State.IDLE
         arrived = False 
-        lost_ticks = 0
-        history = deque(maxlen=STUCK_TICKS)
+        lost_since = None
+        history = deque()
         stuck_count = 0
          
         targets = board.get_path()
@@ -382,11 +383,22 @@ try:
             # fell out) - go find something to pick up again.
             if not is_block_path and state != State.GRAB_BLOCK:
                 item = target_item(game_state)
+                if item is None and ROLE == "builder" and target_idx >= len(targets) - 1 \
+                        and get_distance(curr, targets[-1]) <= GRAPPLE_START_DISTANCE:
+                    # Blocks in the base drop out of board.curr: it's delivered.
+                    # Release now instead of driving on to the cell centre
+                    # (the block sits ahead of us, toward the wall).
+                    stop_motors()
+                    reset_grapple(medium_motor)
+                    print("Delivered")
+                    is_block_path = True
+                    arrived = True
+                    continue
                 if item is not None and get_distance(curr, Point(item['position'])) > CARRY_LOST_DISTANCE:
-                    lost_ticks += 1
+                    lost_since = lost_since or time()
                 else:
-                    lost_ticks = 0
-                if lost_ticks >= CARRY_LOST_TICKS:
+                    lost_since = None
+                if lost_since is not None and time() - lost_since >= CARRY_LOST_TIME:
                     abort_trip("Not carrying anything")
                     is_block_path = True
                     arrived = True
@@ -548,7 +560,7 @@ try:
                     SPEED_MAX
                 )
             )
-            history.append((curr.x, curr.y, robot_dir, speed_left, speed_right))
+            history.append((time(), curr.x, curr.y, robot_dir, speed_left, speed_right))
             if is_stuck(history):
                 stuck_count += 1
                 print(f"Stuck ({stuck_count}x), backing off")
@@ -578,7 +590,7 @@ try:
             if TEST_MODE:
                 angle_to_target = get_angle(curr, robot_dir, target)
                 print(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
-            sleep(0.1)
+            sleep(LOOP_SLEEP)
                 
         left_motor.stop(stop_action="brake")
         right_motor.stop(stop_action="brake")
