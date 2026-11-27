@@ -390,6 +390,24 @@ class TestNaturalist(unittest.TestCase):
         self.assertIsNone(wall.find_path(P(0, 0), P(6, 1)))
         self.assertIsNone(wall.find_path(P(0, 0), P(6, 2)))
 
+    def test_planted_cell_not_picked_again_before_server_sees_tree(self):
+        # The board was last updated while we still held the cherry, so the
+        # brick cell still looks free. It must not be picked a second time.
+        wp = Waypoint(role="naturalist")
+        wp.carrying_id = "cherry"
+        wp.update(game_state(
+            bricks=[("b1", "wood") + centre(2, 1), ("b2", "wood") + centre(4, 3)],
+            trees=self.supply(("normal", "tree")) + [("cherry", "cherry") + centre(1, 1)],
+            robot=centre(1, 1),
+        ))
+        wp.find_next(P(1, 1))
+        first = (wp.next_target.x, wp.next_target.y)
+        wp.mark_planted(wp.next_target)
+        wp.carrying_id = None
+        wp.curr_path = wp.next_path = None
+        wp.find_next(P(1, 1))           # same (stale) board
+        self.assertNotEqual((wp.next_target.x, wp.next_target.y), first)
+
     def test_empty_supply_means_nothing_to_do(self):
         wp = self.plan(bricks=[("b", "wood", 3, 1)])
         self.assertIsNone(wp.get_path())

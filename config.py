@@ -41,7 +41,7 @@ BLOCK_CLEARANCE = 200 # sidestep blocks that a leg passes closer than this (mm):
 BLOCK_DETOUR_DEPTH = 3 # max nested sidesteps per leg (blocks next to blocks)
 LEG_PENALTY = 0.5 # path finding: extra cost (in cells) per waypoint, so a route
                   # only adds a stop/turn when it is at least this much shorter
-GRAPPLE_DISTANCE = 250 # distance to the block at which we rotate and grab
+GRAPPLE_DISTANCE = 150 # distance to the block at which we rotate and grab
 GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
 GRAPPLE_DISTANCE_TOL = 40 # grab only when the block is GRAPPLE_DISTANCE +- this
                           # away (closer: back up first, it would be under the arm)
@@ -53,7 +53,8 @@ GRAPPLE_SPEED_MIN = 80 # min wheel speed while lining up (so the wheels don't st
 CARRY_LOST_DISTANCE = 450 # carried item further than this from the robot ...
 CARRY_LOST_TIME = 0.4 # ... for this long (s) = grab missed / dropped
 GRAPPLE_UP = 0 # arm encoder position when raised (zeroed at startup)
-GRAPPLE_DOWN = -160 # arm encoder position when fully down on the block
+
+GRAPPLE_DOWN = -140 # arm encoder position when fully down on the block
 GRAPPLE_SPEED = 80 # arm speed in %
 
 # Game board parameters
@@ -64,7 +65,7 @@ CELL_HEIGHT = 10
 
 # Game mode: "builder" (brings bricks to its base) or
 # "naturalist" (plants trees from its base onto brick cells)
-ROLE = "builder"
+ROLE = "naturalist"
 BUILDER_BASE = [(6, 1), (6, 2)]      # cells (x, y)
 NATURALIST_BASE = [(0, 1), (0, 2)]   # cells (x, y), the tree supply
 BRICK_MOVING_DIST = 60 # a brick that shifted more than this (mm) is being moved ...
