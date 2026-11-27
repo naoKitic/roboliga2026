@@ -54,13 +54,12 @@ GRAPPLE_MAX_TRIES = 3 # after this many settle checks that just miss, grab anywa
                       # if within the loose window below (noise > the tight window)
 GRAPPLE_DISTANCE_TOL_LOOSE = 40 # loose window: distance error (mm) ...
 GRAPPLE_LATERAL_TOL_LOOSE = 30  # ... and sideways offset (mm)
-GRAPPLE_PUSH_TIME = 0.6 # creeping forward this long (s) ...
-GRAPPLE_PUSH_PROGRESS = 15 # ... while getting less than this much closer (mm) =
-                           # the item touches us and we push it: grab or back off
-GRAPPLE_BACKOFF_TIME = 0.4 # pushing but not lined up: back up this long (s) ...
-GRAPPLE_BACKOFF_SPEED = 200 # ... at this wheel speed, then line up again
 GRAPPLE_ANGLE_OFFSET = 0 # deg; if grabs always miss to one side, the grapple or the
                          # camera marker is off-centre: + aims more left, - more right
+GRAPPLE_PUSH_TIME = 1.0 # creeping toward the block for this long (s) ...
+GRAPPLE_PUSH_PROGRESS = 15 # ... while getting less than this much (mm) closer = it's
+                           # touching the grapple (pushed along / pinned): grab now
+GRAB_TIMEOUT = 15 # give up on a block after this long (s) in the grab approach
 GRAPPLE_START_DISTANCE = 600 # on the last leg, switch to the grab approach once
                              # the block is this close
 GRAPPLE_APPROACH_KP = 3 # grab approach: wheel speed per mm of distance error
