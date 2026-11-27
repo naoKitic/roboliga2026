@@ -48,7 +48,7 @@ SERVER_URL = "192.168.1.137:8088/game/"
 GAME_ID = "66fc"
 
 # For testing using odometry, will not be used in the actual setting 
-TEST_MODE = False
+TEST_MODE = True
 UNIT_LEN = 2.208333333
 ROBOT_WIDTH = 14.5 # width of the robot
 ROBOT_LEN = 20 # length of the robot

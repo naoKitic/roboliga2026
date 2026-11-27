@@ -98,12 +98,12 @@ def get_distance(p1: Point, p2: Point) -> float:
     
 def reset_grapple(medium_motor, timeout=GRAPPLE_RESET_TIMEOUT):
     start = time()
-    medium_motor.on_for_rotations(speed=50, rotations=0.31)    
+    medium_motor.on_for_degrees(speed=50, degrees=160, brake=True, block=True)
     sleep(0.05)
 
 def do_grapple(medium_motor):
     medium_motor.reset()
-    medium_motor.on_for_degrees(speed=-50, degrees=112, brake=True, block=True)
+    medium_motor.on_for_degrees(speed=-50, degrees=160, brake=True, block=True)
     sleep(0.5)
     
 # robot location and block location are dicts given from request
@@ -191,7 +191,7 @@ speed_right = 0
 board = Waypoint()
 
 # Start with the arm in its known (raised) position, since do_grapple assumes it
-reset_grapple(medium_motor)
+# ~ reset_grapple(medium_motor)
 
 #### MAIN LOOP #########################################################
 # ~ for point in targets:
@@ -350,6 +350,7 @@ try:
 
                 robot_location = game_state['robots'][ROBOT_ID]
                 # board.curr uses the same ids find_next picked the block by
+                
                 block_location = board.curr['construction_material'][board.next_block['id']]
                 speed_left, speed_right, grapple = move_to_grapple(robot_location, block_location)
 
