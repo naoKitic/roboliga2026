@@ -239,7 +239,32 @@ class Waypoint():
                 # Every brick cell is planted (or unreachable): wall in the builder
                 self._plan(start_p, pickups, self.fallback_targets())
         else:
-            self._plan(start_p, self._builder_pickups(), [(cell, 0) for cell in self.base])
+            bases = [(cell, 0) for cell in self.base]
+            pickups = self._builder_pickups()
+            # Bricks under a tree cost points to take: only once no free brick is left
+            free = [p for p in pickups if not self._in_tree_cell(p[2])]
+            self._plan(start_p, free, bases)
+            if self.curr_path is None and len(free) < len(pickups):
+                self._plan(start_p, pickups, bases)
+
+    def _in_tree_cell(self, cell):
+        """True if the cell is on the board and holds a tree (or is no-go)."""
+        return 0 <= cell.x < NUM_CELLS_WIDTH and 0 <= cell.y < NUM_CELLS_HEIGHT \
+            and self._is_obstacle(cell.x, cell.y)
+
+    def near_obstacle(self, point):
+        """
+        World point -> True if any of the 8 cells around its cell is a tree
+        (or no-go) cell. Cutting a corner at such a waypoint would clip it.
+        """
+        c = self.coord_to_map(point)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                x, y = c.x + dx, c.y + dy
+                if (dx or dy) and 0 <= x < NUM_CELLS_WIDTH and 0 <= y < NUM_CELLS_HEIGHT \
+                        and self._is_obstacle(x, y):
+                    return True
+        return False
 
     def misplaced_trees(self):
         """

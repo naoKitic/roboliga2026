@@ -446,6 +446,9 @@ try:
             skip = (board.next_block['id'],) if board.next_block else ()
             targets = board.detour(targets_raw, skip_ids=skip)
             target = targets[1]
+            # Waypoints next to a tree cell: reach them precisely and turn on
+            # the spot, curving early there would cut over the tree cell
+            tight = [board.near_obstacle(p) for p in targets]
         else:
             raise Exception("Path needs at least a start and a target")
 
@@ -554,7 +557,8 @@ try:
             # overridden while we're still standing on the last waypoint.
             if state in (State.TURN, State.FORWARD):
                 is_last = target_idx >= len(targets) - 1
-                tol = TOLERANCE if is_last else TOLERANCE_MID
+                is_tight = not is_last and tight[target_idx]
+                tol = TOLERANCE if is_last else (TOLERANCE_TIGHT if is_tight else TOLERANCE_MID)
                 reached = abs(curr.x - target.x) <= tol and abs(curr.y - target.y) <= tol
                 if not reached and not is_last:
                     # Intermediate waypoint we already drove past (it is behind us,
@@ -562,7 +566,8 @@ try:
                     prev = targets[target_idx - 1]
                     behind = (target.x - curr.x) * (target.x - prev.x) + \
                              (target.y - curr.y) * (target.y - prev.y) < 0
-                    reached = behind and get_distance(curr, target) <= PASS_RADIUS
+                    reached = behind and get_distance(curr, target) <= \
+                        (PASS_RADIUS_TIGHT if is_tight else PASS_RADIUS)
                 if reached:
                     log(f"Arrived at ({target.x},{target.y})!")
                     state = State.LOAD_NEXT
@@ -586,8 +591,10 @@ try:
                         state = State.PLACE
                         continue
                     # Only rotate in place for a sharp corner; otherwise curve
-                    # into the next leg without stopping.
-                    if abs(get_angle(curr, robot_dir, target)) > turn_enter:
+                    # into the next leg without stopping. Next to a tree cell
+                    # always line up on the spot first.
+                    enter = turn_exit if tight[target_idx - 1] else turn_enter
+                    if abs(get_angle(curr, robot_dir, target)) > enter:
                         PID_turn.reset()    # state may stay TURN, so reset explicitly
                         state = State.TURN
                     else:

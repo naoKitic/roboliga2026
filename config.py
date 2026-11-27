@@ -11,6 +11,9 @@ SPEED_BASE_MAX = 1000 # Max allowed speed when going forward. Set lower than
 TOLERANCE = 200 # How close x and y should be to the FINAL waypoint
 TOLERANCE_MID = 260 # Same for intermediate waypoints: switching to the next leg
                     # a bit early lets the robot round the corner without stopping
+TOLERANCE_TIGHT = 150 # intermediate waypoint next to a tree cell: get this close
+                      # (x and y), then rotate in place - no corner cutting
+PASS_RADIUS_TIGHT = 200 # ... and only count it as passed when this close
 PASS_RADIUS = 450 # An intermediate waypoint that is already behind the robot
                   # and closer than this counts as reached (no spinning back)
 ANGLE_TOLERANCE_FORWARD = 50 # grapple only: drive toward the block when the

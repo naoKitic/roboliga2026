@@ -499,6 +499,31 @@ class TestBuilderUnchanged(unittest.TestCase):
         wp.update(game_state(bricks=[("delivered", "wood") + centre(6, 1)]))
         self.assertNotIn("delivered", wp.curr["construction_material"])
 
+    def test_builder_prefers_free_brick_over_closer_brick_under_tree(self):
+        wp = Waypoint(role="builder")
+        wp.update(game_state(bricks=[("under_tree", "wood") + centre(4, 1),
+                                     ("free", "wood") + centre(0, 3)],
+                             trees=[("t", "tree") + centre(4, 1)],
+                             robot=centre(3, 1)))
+        wp.find_next(P(3, 1))
+        self.assertEqual(wp.next_block["id"], "free")
+
+    def test_builder_takes_brick_under_tree_when_no_free_brick_left(self):
+        wp = Waypoint(role="builder")
+        wp.update(game_state(bricks=[("under_tree", "wood") + centre(4, 1)],
+                             trees=[("t", "tree") + centre(4, 1)],
+                             robot=centre(3, 1)))
+        wp.find_next(P(3, 1))
+        self.assertIsNotNone(wp.next_block)
+        self.assertEqual(wp.next_block["id"], "under_tree")
+
+    def test_near_obstacle_marks_waypoints_next_to_trees(self):
+        wp = make_wp(obstacles=[(2, 1)])
+        self.assertTrue(wp.near_obstacle(P(*centre(3, 2))))    # diagonal neighbour
+        self.assertTrue(wp.near_obstacle(P(*centre(2, 0))))    # straight neighbour
+        self.assertFalse(wp.near_obstacle(P(*centre(4, 3))))   # two cells away
+        self.assertFalse(wp.near_obstacle(P(*centre(2, 1))))   # the tree cell itself
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
