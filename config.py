@@ -60,6 +60,8 @@ GRAPPLE_UP = 0 # arm encoder position when raised (zeroed at startup)
 
 GRAPPLE_DOWN = -140 # arm encoder position when fully down on the block
 GRAPPLE_SPEED = 80 # arm speed in %
+RELEASE_BACKUP_SPEED = 300 # after dropping a block/tree, back away at this wheel speed
+RELEASE_BACKUP_TIME = 0.6 # ... for this long (s), so the next trip doesn't push it
 
 # Game board parameters
 NUM_CELLS_WIDTH = 7

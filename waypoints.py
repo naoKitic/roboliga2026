@@ -242,14 +242,21 @@ class Waypoint():
             self._plan(start_p, self._builder_pickups(), [(cell, 0) for cell in self.base])
 
     def misplaced_trees(self):
-        """(id, cell) of planted trees standing on a cell without bricks."""
+        """
+        (id, cell) of planted trees doing nothing: on a cell without bricks, or
+        a second tree on a brick cell that already has one.
+        """
         trees = []
-        for tree_id, tree in self.curr["trees"].items():
+        kept = set()    # brick cells already blocked by one tree
+        for tree_id, tree in sorted(self.curr["trees"].items()):
             if tree_id in self.supply or tree_id == self.carrying_id:
                 continue
             cell = self._cell_of(tree)
-            if 0 <= cell.x < NUM_CELLS_WIDTH and 0 <= cell.y < NUM_CELLS_HEIGHT \
-                    and cell not in self.brick_cells:
+            if not (0 <= cell.x < NUM_CELLS_WIDTH and 0 <= cell.y < NUM_CELLS_HEIGHT):
+                continue
+            if cell in self.brick_cells and cell not in kept:
+                kept.add(cell)
+            else:
                 trees.append((tree_id, cell))
         return trees
 

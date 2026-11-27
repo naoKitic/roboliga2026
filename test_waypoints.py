@@ -444,6 +444,18 @@ class TestNaturalistRelocate(unittest.TestCase):
         self.assertFalse(wp.has_work())     # nothing to move -> attack
         self.assertIsNone(wp.get_path())
 
+    def test_second_tree_on_a_brick_moves_to_free_brick(self):
+        wp = self.wp(bricks=[("b", 4, 1), ("c", 2, 2)], trees=[("t1", 2, 2), ("t2", 2, 2)])
+        self.assertEqual(wp.misplaced_trees(), [("t2", P(2, 2))])     # one stays
+        self.assertTrue(wp.has_work())
+        wp.find_next(P(3, 3))
+        self.assertEqual(wp.next_block["id"], "t2")
+        self.assertEqual((wp.next_target.x, wp.next_target.y), (4, 1))
+
+    def test_double_tree_without_free_brick_stays(self):
+        wp = self.wp(bricks=[("c", 2, 2)], trees=[("t1", 2, 2), ("t2", 2, 2)])
+        self.assertFalse(wp.has_work())
+
     def test_no_free_brick_means_no_move(self):
         wp = self.wp(bricks=[("b", 4, 1)], trees=[("on_b", 4, 1), ("lonely", 2, 3)])
         self.assertFalse(wp.has_work())

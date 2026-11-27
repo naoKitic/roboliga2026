@@ -296,6 +296,15 @@ def attack_enemy():
         if grabbed:
             reset_grapple(medium_motor)
 
+def release():
+    """Open the grapple, then back away so the next trip doesn't drive through what we dropped."""
+    stop_motors()
+    reset_grapple(medium_motor)
+    left_motor.run_forever(speed_sp=-RELEASE_BACKUP_SPEED)
+    right_motor.run_forever(speed_sp=-RELEASE_BACKUP_SPEED)
+    sleep(RELEASE_BACKUP_TIME)
+    stop_motors()
+
 def abort_trip(reason):
     """Drop the current plan (item missed or gone): raise the arm, plan anew."""
     log(reason + ", replanning")
@@ -502,8 +511,7 @@ try:
                     # Blocks in the base drop out of board.curr: it's delivered.
                     # Release now instead of driving on to the cell centre
                     # (the block sits ahead of us, toward the wall).
-                    stop_motors()
-                    reset_grapple(medium_motor)
+                    release()
                     log("Delivered")
                     is_block_path = True
                     arrived = True
@@ -557,9 +565,8 @@ try:
                         is_block_path = False
                         state = State.GRAB_BLOCK
                     else:
-                        # Delivered at the base: stop and release the block
-                        stop_motors()
-                        reset_grapple(medium_motor)
+                        # Delivered at the base: release the block
+                        release()
                         is_block_path = True
                         arrived = True
                     continue
@@ -654,11 +661,10 @@ try:
                 # i.e. near the centre of the target cell
                 robot_location = game_state['robots'][ROBOT_ID]
                 cell_centre = {'position': {'x': target.x, 'y': target.y}}
-                speed_left, speed_right, release = move_to_grapple(robot_location, cell_centre)
+                speed_left, speed_right, drop = move_to_grapple(robot_location, cell_centre)
 
-                if release:
-                    stop_motors()
-                    reset_grapple(medium_motor)
+                if drop:
+                    release()
                     log(f"Planted tree at ({target.x},{target.y})")
                     # Never pick this cell again, even before the server
                     # reports the tree lying there
