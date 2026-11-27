@@ -2,6 +2,8 @@ from ev3dev2.motor import LargeMotor, OUTPUT_B, OUTPUT_C, OUTPUT_A, OUTPUT_D
 
 #### CONFIGURATIONS ####################################################
 
+LOOP_SLEEP = 0.02 # pause per control tick (s); the server request already paces
+                  # the loop, a long sleep only makes position updates staler
 SPEED_MAX = 1000 # Max allowed speed by any of the motors
 SPEED_BASE_MAX = 1000 # Max allowed speed when going forward. Set lower than 
                      # speed max to allow turning at this speed
@@ -21,9 +23,13 @@ NEAR_TARGET_RADIUS = 350 # closer than this to a waypoint never rotate in place
                          # (angle to a nearby point swings wildly)
 TURN_SPEED_MIN = 150 # min wheel speed while rotating in place (avoids crawling)
 FWD_TURN_MAX = 500 # max steering correction while driving forward
+CARRY_ANGLE_TURN_ENTER = 30 # carrying a block: turn in place above this heading
+CARRY_ANGLE_TURN_EXIT = 10  # error, until below this, then drive straight & fast
+CARRY_TURN_SPEED_MAX = 250  # carrying: max wheel speed turning in place (block grip)
+CARRY_FWD_TURN_MAX = 200    # carrying: max steering correction while driving
 FWD_MIN_SCALE = 0.25 # forward speed is scaled by cos(angle error), but never
                      # below this fraction, so the robot arcs instead of stopping
-STUCK_TICKS = 15 # stuck check looks at the last this many loop ticks (~1.5-2 s):
+STUCK_TIME = 1.5 # stuck check looks at the last this many seconds:
 STUCK_SPEED_MIN = 150 # ... wheels asked for at least this on average,
 STUCK_DISTANCE = 40 # ... but the robot moved less than this (mm)
 STUCK_ANGLE = 8 # ... and turned less than this (deg)
@@ -35,20 +41,21 @@ BLOCK_CLEARANCE = 200 # sidestep blocks that a leg passes closer than this (mm):
 BLOCK_DETOUR_DEPTH = 3 # max nested sidesteps per leg (blocks next to blocks)
 LEG_PENALTY = 0.5 # path finding: extra cost (in cells) per waypoint, so a route
                   # only adds a stop/turn when it is at least this much shorter
-GRAPPLE_DISTANCE = 250 # distance to the block at which we rotate and grab
+GRAPPLE_DISTANCE = 150 # distance to the block at which we rotate and grab
 GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
 GRAPPLE_DISTANCE_TOL = 40 # grab only when the block is GRAPPLE_DISTANCE +- this
                           # away (closer: back up first, it would be under the arm)
 GRAPPLE_START_DISTANCE = 600 # on the last leg, switch to the grab approach once
                              # the block is this close
 GRAPPLE_APPROACH_KP = 3 # grab approach: wheel speed per mm of distance error
-GRAPPLE_APPROACH_SPEED = 300 # max wheel speed while lining up with the block
+GRAPPLE_APPROACH_SPEED = 600 # max wheel speed while lining up with the block
 GRAPPLE_SPEED_MIN = 80 # min wheel speed while lining up (so the wheels don't stall)
 CARRY_LOST_DISTANCE = 450 # carried item further than this from the robot ...
-CARRY_LOST_TICKS = 3 # ... for this many updates in a row = grab missed / dropped
+CARRY_LOST_TIME = 0.4 # ... for this long (s) = grab missed / dropped
 GRAPPLE_UP = 0 # arm encoder position when raised (zeroed at startup)
-GRAPPLE_DOWN = -160 # arm encoder position when fully down on the block
-GRAPPLE_SPEED = 50 # arm speed in %
+
+GRAPPLE_DOWN = -140 # arm encoder position when fully down on the block
+GRAPPLE_SPEED = 80 # arm speed in %
 
 # Game board parameters
 NUM_CELLS_WIDTH = 7
@@ -58,7 +65,7 @@ CELL_HEIGHT = 10
 
 # Game mode: "builder" (brings bricks to its base) or
 # "naturalist" (plants trees from its base onto brick cells)
-ROLE = "builder"
+ROLE = "naturalist"
 BUILDER_BASE = [(6, 1), (6, 2)]      # cells (x, y)
 NATURALIST_BASE = [(0, 1), (0, 2)]   # cells (x, y), the tree supply
 
@@ -92,7 +99,8 @@ SERVER_URL = "192.168.1.137:8088/game/"
 GAME_ID = "66fc"
 
 # For testing using odometry, will not be used in the actual setting 
-TEST_MODE = True
+DEBUG_PRINTS = True # status prints (every tick too); set False for matches,
+                    # printing on the EV3 console is slow
 UNIT_LEN = 2.208333333
 ROBOT_WIDTH = 14.5 # width of the robot
 ROBOT_LEN = 20 # length of the robot

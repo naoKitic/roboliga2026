@@ -19,6 +19,9 @@ from time import sleep, time
 from waypoints import Waypoint
 import traceback
 
+# All status output goes through log(); DEBUG_PRINTS = False silences it
+log = print if DEBUG_PRINTS else (lambda *args, **kwargs: None)
+
 #### HELPER FUNCTIONS ##################################################
 
 def stop_motors():
@@ -31,11 +34,11 @@ def request_state(conn):
         try:
             state = conn.request()
         except Exception as err:
-            print("Connections error, retrying...", err)
+            log("Connections error, retrying...", err)
             state = -1
         else:
             if state == -1:
-                print("Connections error, retrying... (-1)")
+                log("Connections error, retrying... (-1)")
 
         if state != -1:
             return state
@@ -109,9 +112,8 @@ def reset_grapple(medium_motor):
 
 def do_grapple(medium_motor):
     move_grapple(medium_motor, GRAPPLE_DOWN)
-    sleep(0.2)
     
-def forward_speeds(distance, angle):
+def forward_speeds(distance, angle, turn_max=FWD_TURN_MAX):
     """
     Wheel speeds (left, right) for driving toward a point while steering.
     The forward speed is shrunk with the heading error and capped so that the
@@ -121,7 +123,7 @@ def forward_speeds(distance, angle):
     base = PID_frwd_base.update(measurement=distance)
     turn = PID_frwd_turn.update(measurement=angle)
     base = min(max(base, -SPEED_BASE_MAX), SPEED_BASE_MAX)
-    turn = min(max(turn, -FWD_TURN_MAX), FWD_TURN_MAX)
+    turn = min(max(turn, -turn_max), turn_max)
 
     forward = -base * max(FWD_MIN_SCALE, math.cos(math.radians(min(abs(angle), 90))))
     forward = min(forward, SPEED_MAX - abs(turn))
@@ -174,22 +176,24 @@ def target_item(game_state):
 
 def is_stuck(history):
     """
-    history: (x, y, dir, speed_left, speed_right) of the last commanded ticks.
-    Stuck = we kept asking the wheels for real speed, but the camera saw the
-    robot neither move nor turn (wall, another robot, caught on something).
+    history: (time, x, y, dir, speed_left, speed_right) per commanded tick.
+    Stuck = for STUCK_TIME we kept asking the wheels for real speed, but the
+    camera saw the robot neither move nor turn (wall, robot, caught on something).
     """
-    if len(history) < history.maxlen:
+    while len(history) > 2 and history[-1][0] - history[1][0] >= STUCK_TIME:
+        history.popleft()       # keep just over STUCK_TIME of history
+    if history[-1][0] - history[0][0] < STUCK_TIME:
         return False
-    x0, y0, d0 = history[0][:3]
-    x1, y1, d1 = history[-1][:3]
-    effort = sum(abs(h[3]) + abs(h[4]) for h in history) / (2 * len(history))
+    x0, y0, d0 = history[0][1:4]
+    x1, y1, d1 = history[-1][1:4]
+    effort = sum(abs(h[4]) + abs(h[5]) for h in history) / (2 * len(history))
     moved = math.hypot(x1 - x0, y1 - y0)
     turned = abs((d1 - d0 + 180) % 360 - 180)
     return effort >= STUCK_SPEED_MIN and moved < STUCK_DISTANCE and turned < STUCK_ANGLE
 
 def unstick(history):
     """Back off opposite to the way we were pushing, then stop."""
-    push = sum(h[3] + h[4] for h in history)
+    push = sum(h[4] + h[5] for h in history)
     speed = -STUCK_BACKUP_SPEED if push >= 0 else STUCK_BACKUP_SPEED
     left_motor.run_forever(speed_sp=speed)
     right_motor.run_forever(speed_sp=speed)
@@ -199,7 +203,7 @@ def unstick(history):
 
 def abort_trip(reason):
     """Drop the current plan (item missed or gone): raise the arm, plan anew."""
-    print(reason + ", replanning")
+    log(reason + ", replanning")
     stop_motors()
     reset_grapple(medium_motor)
     board.curr_path = None
@@ -235,15 +239,15 @@ PID_frwd_turn = PID(
 btn = Button()
 
 # For testing using odometry, will not be used in the actual setting 
-# ~ if TEST_MODE:
+# ~ if DEBUG_PRINTS:
 # ~ conn = RobotOdometry(MOTOR_LEFT_PORT, MOTOR_RIGHT_PORT, WHEEL_DIAMETER_CM, TRACK_WIDTH_CM)
 # ~ else:
 url = SERVER_URL + GAME_ID
-print('Vzpostavljanje povezave z naslovom ' + url + ' ... ', end='', flush=True)
+log('Vzpostavljanje povezave z naslovom ' + url + ' ... ', end='', flush=True)
 conn = Connection(url)
     
-print('Zakasnitev v komunikaciji s streznikom ... ', end='', flush=True)
-print('%.4f s' % (conn.test_delay(num_iters=10)))
+log('Zakasnitev v komunikaciji s streznikom ... ', end='', flush=True)
+log('%.4f s' % (conn.test_delay(num_iters=10)))
 
 targets = []
 
@@ -289,8 +293,8 @@ try:
         state = State.FORWARD
         state_old = State.IDLE
         arrived = False 
-        lost_ticks = 0
-        history = deque(maxlen=STUCK_TICKS)
+        lost_since = None
+        history = deque()
         stuck_count = 0
          
         targets = board.get_path()
@@ -300,7 +304,7 @@ try:
             # Naturalist with nothing to plant (supply empty / no target):
             # wait and look again
             stop_motors()
-            print("Nothing to plant, waiting...")
+            log("Nothing to plant, waiting...")
             sleep(1)
             game_state = request_state(conn)
             check_game_on(game_state)
@@ -321,9 +325,9 @@ try:
                 target_raw = board.map_to_coord(target)
                 targets_raw.append(target_raw)
             
-                if TEST_MODE:
+                if DEBUG_PRINTS:
                     targets_coords = board.coord_to_map(target_raw)
-                    print(str(targets_coords.x) + ", " + str(targets_coords.y))
+                    log(str(targets_coords.x) + ", " + str(targets_coords.y))
 
             # Start from where we really are, then sidestep blocks on the way
             # (the block we go for / carry is not one to avoid)
@@ -378,15 +382,33 @@ try:
             
             board.update(game_state)
 
+            # Carrying (delivery legs): turn in place early but gently so the
+            # block doesn't slip out, then drive the straights at full speed -
+            # instead of a slow, wide arc with the forward speed cut by cos(angle)
+            carrying = not is_block_path
+            turn_enter = CARRY_ANGLE_TURN_ENTER if carrying else ANGLE_TURN_ENTER
+            turn_exit = CARRY_ANGLE_TURN_EXIT if carrying else ANGLE_TURN_EXIT
+
             # Carrying: if the item stays far from us, the grab missed (or it
             # fell out) - go find something to pick up again.
             if not is_block_path and state != State.GRAB_BLOCK:
                 item = target_item(game_state)
+                if item is None and ROLE == "builder" and target_idx >= len(targets) - 1 \
+                        and get_distance(curr, targets[-1]) <= GRAPPLE_START_DISTANCE:
+                    # Blocks in the base drop out of board.curr: it's delivered.
+                    # Release now instead of driving on to the cell centre
+                    # (the block sits ahead of us, toward the wall).
+                    stop_motors()
+                    reset_grapple(medium_motor)
+                    log("Delivered")
+                    is_block_path = True
+                    arrived = True
+                    continue
                 if item is not None and get_distance(curr, Point(item['position'])) > CARRY_LOST_DISTANCE:
-                    lost_ticks += 1
+                    lost_since = lost_since or time()
                 else:
-                    lost_ticks = 0
-                if lost_ticks >= CARRY_LOST_TICKS:
+                    lost_since = None
+                if lost_since is not None and time() - lost_since >= CARRY_LOST_TIME:
                     abort_trip("Not carrying anything")
                     is_block_path = True
                     arrived = True
@@ -421,7 +443,7 @@ try:
                              (target.y - curr.y) * (target.y - prev.y) < 0
                     reached = behind and get_distance(curr, target) <= PASS_RADIUS
                 if reached:
-                    print(f"Arrived at ({target.x},{target.y})!")
+                    log(f"Arrived at ({target.x},{target.y})!")
                     state = State.LOAD_NEXT
 
             if state == State.LOAD_NEXT:
@@ -439,13 +461,13 @@ try:
                     continue
                 else:
                     target = targets[target_idx]
-                    print(f"Next target is ({target.x},{target.y})")
+                    log(f"Next target is ({target.x},{target.y})")
                     if is_place_path and target_idx == len(targets) - 1:
                         state = State.PLACE
                         continue
                     # Only rotate in place for a sharp corner; otherwise curve
                     # into the next leg without stopping.
-                    if abs(get_angle(curr, robot_dir, target)) > ANGLE_TURN_ENTER:
+                    if abs(get_angle(curr, robot_dir, target)) > turn_enter:
                         PID_turn.reset()    # state may stay TURN, so reset explicitly
                         state = State.TURN
                     else:
@@ -457,7 +479,7 @@ try:
             elif state == State.IDLE: 
                 speed_left = 0
                 speed_right = 0
-                print("Stopped!")
+                log("Stopped!")
                 
             elif state == State.TURN:
                 if state_changed:
@@ -466,13 +488,15 @@ try:
                 angle = get_angle(curr, robot_dir, target)
                 turn = PID_turn.update(measurement=angle)
                 
-                if abs(angle) <= ANGLE_TURN_EXIT:
+                if abs(angle) <= turn_exit:
                     state = State.FORWARD
                     continue
 
                 # Don't crawl: keep a minimum rotation speed
                 if abs(turn) < TURN_SPEED_MIN:
                     turn = math.copysign(TURN_SPEED_MIN, turn)
+                if carrying:
+                    turn = min(max(turn, -CARRY_TURN_SPEED_MAX), CARRY_TURN_SPEED_MAX)
                 speed_left = -turn
                 speed_right = turn
                 
@@ -487,11 +511,12 @@ try:
 
                 # Rotate in place only for a really big heading error, and
                 # never right next to the waypoint (the angle is meaningless there)
-                if abs(angle) > ANGLE_TURN_ENTER and distance > NEAR_TARGET_RADIUS:
+                if abs(angle) > turn_enter and distance > NEAR_TARGET_RADIUS:
                     state = State.TURN
                     continue
 
-                speed_left, speed_right = forward_speeds(distance, angle)
+                speed_left, speed_right = forward_speeds(
+                    distance, angle, CARRY_FWD_TURN_MAX if carrying else FWD_TURN_MAX)
             elif state == State.GRAB_BLOCK:
                 if state_changed:
                     PID_frwd_base.reset()
@@ -530,7 +555,7 @@ try:
                 if release:
                     stop_motors()
                     reset_grapple(medium_motor)
-                    print(f"Planted tree at ({target.x},{target.y})")
+                    log(f"Planted tree at ({target.x},{target.y})")
                     # Never pick this cell again, even before the server
                     # reports the tree lying there
                     board.mark_planted(board.next_target)
@@ -551,10 +576,10 @@ try:
                     SPEED_MAX
                 )
             )
-            history.append((curr.x, curr.y, robot_dir, speed_left, speed_right))
+            history.append((time(), curr.x, curr.y, robot_dir, speed_left, speed_right))
             if is_stuck(history):
                 stuck_count += 1
-                print(f"Stuck ({stuck_count}x), backing off")
+                log(f"Stuck ({stuck_count}x), backing off")
                 unstick(history)
                 PID_frwd_base.reset()
                 PID_frwd_turn.reset()
@@ -578,10 +603,10 @@ try:
             left_motor.run_forever(speed_sp=speed_left)
             right_motor.run_forever(speed_sp=speed_right)
             
-            if TEST_MODE:
+            if DEBUG_PRINTS:
                 angle_to_target = get_angle(curr, robot_dir, target)
-                print(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
-            sleep(0.1)
+                log(f"{speed_left}, {speed_right} ({round(curr.x, 3)}, {round(curr.y, 3)})  theta: {round(robot_dir, 3)} angle: {angle_to_target}")
+            sleep(LOOP_SLEEP)
                 
         left_motor.stop(stop_action="brake")
         right_motor.stop(stop_action="brake")
