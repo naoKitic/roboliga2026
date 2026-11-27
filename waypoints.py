@@ -9,11 +9,18 @@ import copy
 
 class Waypoint():
     
-    def __init__(self):
+    def __init__(self, role=None):
+        # "builder" or "naturalist" (defaults to ROLE from config)
+        self.role = ROLE if role is None else role
         # On init create a 2D binary table which is a graph that represents
         # the board state
         self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
-        self.base = [Point({ 'x' : 6, 'y': 1}), Point({'x' : 6, 'y' : 2})]
+        self.builder_base = [Point({'x': x, 'y': y}) for x, y in BUILDER_BASE]
+        self.naturalist_base = [Point({'x': x, 'y': y}) for x, y in NATURALIST_BASE]
+        # Our own base: where the builder delivers / where the naturalist's tree supply is
+        self.base = self.builder_base if self.role == "builder" else self.naturalist_base
+        # Cells the naturalist never plants in
+        self.forbidden = self.builder_base + self.naturalist_base
         self.prev = {
             'construction_material' : {},
             'trees' : {},
@@ -26,8 +33,12 @@ class Waypoint():
 
         self.curr_path = None
         self.next_path = None
-        self.next_block = None
-        self.OBSTACLES = (-1, -2)
+        self.next_block = None      # item to pick up: {'id', 'key', 'location'}
+        self.next_target = None     # naturalist: cell the tree gets planted in
+        self.supply = {}            # naturalist: trees lying in our base
+        self.carrying_id = None     # naturalist: id of the tree we hold
+        # -3: builder base, a no-go cell for the naturalist (never set for the builder)
+        self.OBSTACLES = (-1, -2, -3)
 
     def __str__(self):
         return "\n".join(
@@ -65,7 +76,12 @@ class Waypoint():
             'construction_material' : {},
             'trees' : {}
         }
+        self.supply = {}
         self.board = [[0 for _ in range(NUM_CELLS_WIDTH)] for _ in range(NUM_CELLS_HEIGHT)]
+        if self.role == "naturalist":
+            # The naturalist never drives through the builder base
+            for cell in self.builder_base:
+                self.board[cell.y][cell.x] = -3
         self.curr_robot = Point(new['robots'][ROBOT_ID]['position'])
 
         for key, blocks in new['objects'].items():
@@ -84,8 +100,21 @@ class Waypoint():
 
                 new_coords = self.coord_to_map(Point({'x' : block["position"]["x"], 'y' : block["position"]["y"]}))
 
+                if self.role == "naturalist":
+                    if key == 'trees' and block["id"] == self.carrying_id:
+                        # The tree we hold moves with us: not an obstacle
+                        self.curr[key][block["id"]] = block
+                        continue
+                    if key == 'trees' and new_coords in self.naturalist_base:
+                        # Tree supply: kept apart, not an obstacle
+                        self.supply[block["id"]] = block
+                        self.curr[key][block["id"]] = block
+                        continue
+                    # Anything in a base is ignored (and never a target)
+                    if new_coords in self.forbidden:
+                        continue
                 # Anything in the base is ignored (and never a candidate)
-                if new_coords in self.base:
+                elif new_coords in self.base:
                     continue
 
                 self.curr[key][block["id"]] = block
@@ -144,6 +173,8 @@ class Waypoint():
             self.find_next(self.coord_to_map(self.curr_robot))
 
         if self.curr_path is None:
+            if self.role == "naturalist":
+                return None     # nothing to plant right now; caller waits
             self.noPathFound()
 
         path = self.curr_path
@@ -157,52 +188,161 @@ class Waypoint():
         return path
 
     
+    def _cell_of(self, obj):
+        return self.coord_to_map(Point({'x': obj["position"]["x"], 'y': obj["position"]["y"]}))
+
     def find_next(self, start_p: Point):
-        min_var = float('inf')
-        next_block = None
-        curr_path_to_block = None
-        curr_path_to_base = None
-        
+        """
+        Plan the next trip: robot -> item to pick up -> drop-off cell.
+        Sets curr_path, next_path, next_block (and next_target).
+        """
+        if self.role == "naturalist":
+            pickups = self._naturalist_pickups()
+            self._plan(start_p, pickups, self.brick_targets())
+            if self.curr_path is None:
+                # Every brick cell is planted (or unreachable): wall in the builder
+                self._plan(start_p, pickups, self.fallback_targets())
+        else:
+            self._plan(start_p, self._builder_pickups(), [(cell, 0) for cell in self.base])
 
-        for key, block in self.curr["construction_material"].items():
-            candidate = self.coord_to_map(Point({'x': block["position"]["x"], 'y': block["position"]["y"]}))
+    def _builder_pickups(self):
+        """(id, key, cell, cost factor) for every brick; steel counts half."""
+        pickups = []
+        for block_id, block in self.curr["construction_material"].items():
+            cell = self._cell_of(block)
+            factor = 1
+            if 0 <= cell.x < NUM_CELLS_WIDTH and 0 <= cell.y < NUM_CELLS_HEIGHT \
+                    and self.board[cell.y][cell.x] == 2:     # is superblock
+                factor = 0.5
+            pickups.append((block_id, "construction_material", cell, factor))
+        return pickups
 
-            candidate_path_to_base_1 = self.find_path(candidate, self.base[0])
-            candidate_path_to_base_2 = self.find_path(candidate, self.base[1])
-            if candidate_path_to_base_1 is None and candidate_path_to_base_2 is None:
-                continue # base unreachable from this block
-            simp_cand_path_to_base_1 = self.simplify_path(candidate_path_to_base_1)
-            simp_cand_path_to_base_2 = self.simplify_path(candidate_path_to_base_2)
-            # An unreachable base (None path) gets infinite distance so the other one wins
-            candidate_dist_to_base_1 = float('inf') if simp_cand_path_to_base_1 is None else self.calc_path_dist(simp_cand_path_to_base_1)
-            candidate_dist_to_base_2 = float('inf') if simp_cand_path_to_base_2 is None else self.calc_path_dist(simp_cand_path_to_base_2)
-            if candidate_dist_to_base_1 <= candidate_dist_to_base_2:
-                candidate_dist = candidate_dist_to_base_1
-                simp_cand_path_to_base = simp_cand_path_to_base_1
-            else:
-                candidate_dist = candidate_dist_to_base_2
-                simp_cand_path_to_base = simp_cand_path_to_base_2
-            
-            candidate_path_to_block = self.find_path(start_p, candidate)
-            if candidate_path_to_block is None:
-                continue # block unreachable from the robot
-            simp_cand_path_to_block = self.simplify_path(candidate_path_to_block)
-            candidate_dist += self.calc_path_dist(simp_cand_path_to_block)
+    def _naturalist_pickups(self):
+        """Trees from the supply: cherries first, one tree per cell is enough."""
+        cherries = [t for t in self.supply.values() if t["type"] == "cherry"]
+        trees = cherries if cherries else list(self.supply.values())
+        pickups = []
+        seen = set()
+        for tree in trees:
+            cell = self._cell_of(tree)
+            if cell in seen:
+                continue
+            seen.add(cell)
+            pickups.append((tree["id"], "trees", cell, 1))
+        return pickups
 
-            if (self.board[candidate.y][candidate.x] == 2):     # is superblock
-                candidate_dist /= 2
-            if candidate_dist < min_var:
-                min_var = candidate_dist
-                next_block = {
-                    'id' : key,
-                    'location' : candidate
-                }
-                curr_path_to_block = simp_cand_path_to_block
-                curr_path_to_base = simp_cand_path_to_base
-    
-        self.curr_path = curr_path_to_block
-        self.next_path = curr_path_to_base
-        self.next_block = next_block
+    def brick_targets(self):
+        """(cell, rank) for every brick cell without a tree, outside both bases."""
+        targets = []
+        for y in range(NUM_CELLS_HEIGHT):
+            for x in range(NUM_CELLS_WIDTH):
+                cell = Point({'x': x, 'y': y})
+                if self.board[y][x] > 0 and cell not in self.forbidden:
+                    targets.append((cell, 0))
+        return targets
+
+    def fallback_targets(self):
+        """
+        (cell, rank) for every empty cell outside both bases. Rank is the
+        distance in cells to the builder base, so the cells around it get
+        planted first and the base ends up walled in.
+        """
+        targets = []
+        for y in range(NUM_CELLS_HEIGHT):
+            for x in range(NUM_CELLS_WIDTH):
+                cell = Point({'x': x, 'y': y})
+                if self.board[y][x] != 0 or cell in self.forbidden:
+                    continue
+                rank = min(abs(x - b.x) + abs(y - b.y) for b in self.builder_base)
+                targets.append((cell, rank))
+        return targets
+
+    def _reachable_from_supply(self):
+        """Free cells reachable from our base (the builder base is a no-go cell)."""
+        seen = set()
+        queue = deque((c.x, c.y) for c in self.naturalist_base if not self._is_obstacle(c.x, c.y))
+        seen.update(queue)
+        while queue:
+            x, y = queue.popleft()
+            for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if 0 <= nx < NUM_CELLS_WIDTH and 0 <= ny < NUM_CELLS_HEIGHT \
+                        and (nx, ny) not in seen and not self._is_obstacle(nx, ny):
+                    seen.add((nx, ny))
+                    queue.append((nx, ny))
+        return seen
+
+    def _protected_cells(self):
+        """
+        Cells the naturalist still needs to reach: brick cells without a tree.
+        Cutting off an empty cell does no harm - one next to the builder base
+        just becomes part of the walled-in pocket around it.
+        """
+        return {(c.x, c.y) for c, _ in self.brick_targets()}
+
+    def _keeps_board_open(self, drop, needed):
+        """
+        Naturalist: planting in `drop` must not cut our supply off from any
+        cell in `needed` (protected cells it can reach now). We can't trap
+        ourselves: we stand on a cell we reached without passing `drop`.
+        """
+        old = self.board[drop.y][drop.x]
+        self.board[drop.y][drop.x] = -1
+        try:
+            return self._reachable_from_supply() >= needed - {(drop.x, drop.y)}
+        finally:
+            self.board[drop.y][drop.x] = old
+
+    def _plan(self, start_p, pickups, dropoffs):
+        """
+        Pick the pickup + drop-off with the lowest (rank, distance), where
+        distance = robot -> pickup + pickup -> drop-off (times the pickup's factor).
+        """
+        best_score = None
+        best = None
+        if self.role == "naturalist":
+            needed = self._protected_cells() & self._reachable_from_supply()
+            dropoffs = [(c, r) for c, r in dropoffs if self._keeps_board_open(c, needed)]
+
+        for item_id, key, cell, factor in pickups:
+            # Best drop-off from this pickup
+            drop_best = None
+            for drop_cell, rank in dropoffs:
+                raw = self.find_path(cell, drop_cell)
+                if raw is None:
+                    continue    # drop-off unreachable from this pickup
+                path = self.simplify_path(raw)
+                score = (rank, self.calc_path_dist(path))
+                if drop_best is None or score < drop_best[0]:
+                    drop_best = (score, path, drop_cell)
+            if drop_best is None:
+                continue
+
+            path_to_item = self.simplify_path(self.find_path(start_p, cell), start_free=True)
+            if path_to_item is None:
+                continue    # item unreachable from the robot
+
+            (rank, drop_dist), path_to_drop, drop_cell = drop_best
+            score = (rank, (drop_dist + self.calc_path_dist(path_to_item)) * factor)
+            if best_score is None or score < best_score:
+                best_score = score
+                best = (item_id, key, cell, path_to_item, path_to_drop, drop_cell)
+
+        if best is None:
+            self.curr_path = None
+            self.next_path = None
+            self.next_block = None
+            self.next_target = None
+            return
+
+        item_id, key, cell, path_to_item, path_to_drop, drop_cell = best
+        self.curr_path = path_to_item
+        self.next_path = path_to_drop
+        self.next_block = {
+            'id' : item_id,
+            'key' : key,
+            'location' : cell
+        }
+        self.next_target = drop_cell
 
 
     def calc_path_dist(self, simp_cand_path):
@@ -304,13 +444,14 @@ class Waypoint():
 
         return cells
     
-    def line_of_sight(self, a: Point, b: Point):
+    def line_of_sight(self, a: Point, b: Point, ignore_start=False):
         """
         True if the straight segment from the centre of cell a to the centre
         of cell b touches no obstacle cell. Every cell the segment passes
         through is checked. If the segment passes exactly through a grid
         corner, both neighbouring cells must be free, so the robot never
         squeezes diagonally between two obstacles.
+        With ignore_start, cell a itself may be an obstacle (we stand in it).
         """
         x, y = a.x, a.y
         dx = abs(b.x - a.x)
@@ -318,7 +459,7 @@ class Waypoint():
         sx = 1 if b.x > a.x else -1
         sy = 1 if b.y > a.y else -1
 
-        if self._is_obstacle(x, y):
+        if not ignore_start and self._is_obstacle(x, y):
             return False
 
         ix = iy = 0
@@ -350,7 +491,8 @@ class Waypoint():
                 return False
         return True
 
-    def simplify_path(self, path, allow_diagonals=True):
+    def simplify_path(self, path, allow_diagonals=True, start_free=False):
+        """start_free: the first cell may be an obstacle (the robot stands in it)."""
         if path is None or len(path) <= 2:
             return path
 
@@ -371,9 +513,10 @@ class Waypoint():
 
         while anchor < last:
             # 1) Furthest point we can drive to straight from the anchor
+            from_start = start_free and anchor == 0
             corner = anchor + 1
             for j in range(last, anchor + 1, -1):
-                if self.line_of_sight(path[anchor], path[j]):
+                if self.line_of_sight(path[anchor], path[j], from_start):
                     corner = j
                     break
 
@@ -386,7 +529,7 @@ class Waypoint():
             #    a diagonal past the corner is possible. First one that works wins.
             cut = None
             for k in range(anchor + 1, corner):
-                if not self.line_of_sight(path[anchor], path[k]):
+                if not self.line_of_sight(path[anchor], path[k], from_start):
                     continue
                 for t in range(last, corner, -1):          # furthest target first
                     if self.line_of_sight(path[k], path[t]):
