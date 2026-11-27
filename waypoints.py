@@ -4,7 +4,8 @@
 from config import *
 from util_classes import Point
 from collections import deque
-from math import floor, sqrt
+from math import floor, sqrt, hypot
+from time import time
 import heapq
 
 class Waypoint():
@@ -33,6 +34,9 @@ class Waypoint():
         self.next_target = None     # naturalist: cell the tree gets planted in
         self.supply = {}            # naturalist: trees lying in our base
         self.carrying_id = None     # naturalist: id of the tree we hold
+        self.brick_cells = set()    # cells with at least one brick
+        self.moving_cells = set()   # cells with a brick that is being moved
+        self._brick_anchor = {}     # brick id -> (x, y, time it last moved)
         # -3: builder base, a no-go cell for the naturalist (never set for the builder)
         self.OBSTACLES = (-1, -2, -3)
 
@@ -129,6 +133,30 @@ class Waypoint():
                     if cell >= 0 and curr_val > cell:
                         self.board[new_coords.y][new_coords.x] = curr_val
 
+        self._track_bricks()
+
+    def _track_bricks(self):
+        """
+        Which cells hold bricks, and which bricks are moving (e.g. the enemy
+        is carrying them): a brick that shifted more than BRICK_MOVING_DIST
+        counts as moving for BRICK_STILL_TIME afterwards.
+        """
+        now = time()
+        anchors = {}
+        self.brick_cells = set()
+        self.moving_cells = set()
+        for brick_id, brick in self.curr["construction_material"].items():
+            x, y = brick["position"]["x"], brick["position"]["y"]
+            cell = self._cell_of(brick)
+            self.brick_cells.add(cell)
+            ax, ay, moved_at = self._brick_anchor.get(brick_id, (x, y, 0))
+            if hypot(x - ax, y - ay) > BRICK_MOVING_DIST:
+                ax, ay, moved_at = x, y, now
+            anchors[brick_id] = (ax, ay, moved_at)
+            if now - moved_at < BRICK_STILL_TIME:
+                self.moving_cells.add(cell)
+        self._brick_anchor = anchors    # forget bricks that are gone
+
     def print_board(self):
         for y in range(NUM_CELLS_HEIGHT):
             line = ""
@@ -195,10 +223,33 @@ class Waypoint():
             pickups = self._naturalist_pickups()
             self._plan(start_p, pickups, self.brick_targets())
             if self.curr_path is None:
+                # Supply empty: move a planted tree off a brick-less cell onto
+                # a brick cell that has no tree
+                moves = [(tree_id, "trees", cell, 1) for tree_id, cell in self.misplaced_trees()]
+                self._plan(start_p, moves, self.brick_targets())
+            if self.curr_path is None:
                 # Every brick cell is planted (or unreachable): wall in the builder
                 self._plan(start_p, pickups, self.fallback_targets())
         else:
             self._plan(start_p, self._builder_pickups(), [(cell, 0) for cell in self.base])
+
+    def misplaced_trees(self):
+        """(id, cell) of planted trees standing on a cell without bricks."""
+        trees = []
+        for tree_id, tree in self.curr["trees"].items():
+            if tree_id in self.supply or tree_id == self.carrying_id:
+                continue
+            cell = self._cell_of(tree)
+            if 0 <= cell.x < NUM_CELLS_WIDTH and 0 <= cell.y < NUM_CELLS_HEIGHT \
+                    and cell not in self.brick_cells:
+                trees.append((tree_id, cell))
+        return trees
+
+    def has_work(self):
+        """Naturalist: anything to plant or move? Cheap, no path search."""
+        if self.supply:
+            return True
+        return bool(self.brick_targets()) and bool(self.misplaced_trees())
 
     def _builder_pickups(self):
         """(id, key, cell, cost factor) for every brick; steel counts half."""
@@ -227,12 +278,13 @@ class Waypoint():
         return pickups
 
     def brick_targets(self):
-        """(cell, rank) for every brick cell without a tree, outside both bases."""
+        """(cell, rank) for every still brick cell without a tree, outside both bases."""
         targets = []
         for y in range(NUM_CELLS_HEIGHT):
             for x in range(NUM_CELLS_WIDTH):
                 cell = Point({'x': x, 'y': y})
-                if self.board[y][x] > 0 and cell not in self.forbidden:
+                if self.board[y][x] > 0 and cell not in self.forbidden \
+                        and cell not in self.moving_cells:
                     targets.append((cell, 0))
         return targets
 
@@ -301,7 +353,10 @@ class Waypoint():
         # Routes are symmetric: search from whichever side has fewer cells
         # (builder: 2 base cells, naturalist: 1-2 supply cells) plus the robot.
         from_robot = self.routes(start_p)
-        from_drops = len(dropoffs) <= len(pickups)
+        # A planted tree's cell is an obstacle, so routes can't end there:
+        # search from such pickups instead (routes() may start in an obstacle)
+        blocked = any(self._is_obstacle(p[2].x, p[2].y) for p in pickups)
+        from_drops = len(dropoffs) <= len(pickups) and not blocked
         searched = {}
         for c in ([d for d, _ in dropoffs] if from_drops else [p[2] for p in pickups]):
             if c not in searched:
@@ -309,6 +364,12 @@ class Waypoint():
 
         for item_id, key, cell, factor in pickups:
             path_to_item = self.path_to(from_robot, cell)
+            to_item = path_to_item and from_robot[cell][0]
+            if path_to_item is None and cell in searched:
+                back = self.path_to(searched[cell], start_p)
+                if back:
+                    path_to_item = back[::-1]
+                    to_item = searched[cell][start_p][0]
             if path_to_item is None:
                 continue    # item unreachable from the robot
 
@@ -333,7 +394,7 @@ class Waypoint():
                 continue
 
             (rank, drop_dist), path_to_drop, drop_cell = drop_best
-            score = (rank, (drop_dist + from_robot[cell][0]) * factor)
+            score = (rank, (drop_dist + to_item) * factor)
             if best_score is None or score < best_score:
                 best_score = score
                 best = (item_id, key, cell, path_to_item, path_to_drop, drop_cell)

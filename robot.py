@@ -130,9 +130,9 @@ def forward_speeds(distance, angle, turn_max=FWD_TURN_MAX):
     return forward - turn, forward + turn
 
 # robot location and block location are dicts given from request
-def move_to_grapple(robot_location, block_location):
+def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DISTANCE):
     """
-    Line up so the block is GRAPPLE_DISTANCE (+- GRAPPLE_DISTANCE_TOL) straight
+    Line up so the block is grapple_distance (+- GRAPPLE_DISTANCE_TOL) straight
     ahead, slowly so the position from the server (which lags) stays valid.
     Returns (speed_left, speed_right, grapple).
     """
@@ -142,7 +142,7 @@ def move_to_grapple(robot_location, block_location):
 
     distance = get_distance(robot_point, block_point)
     angle = get_angle(robot_point, robot_dir, block_point)  # robot heading -> block
-    error = distance - GRAPPLE_DISTANCE
+    error = distance - grapple_distance
 
     if error < -GRAPPLE_DISTANCE_TOL:
         # Overshot: back straight up (the angle is unreliable this close)
@@ -200,6 +200,76 @@ def unstick(history):
     sleep(STUCK_BACKUP_TIME)
     stop_motors()
     history.clear()
+
+def find_enemy(game_state):
+    """The other robot's server entry, None if it isn't on the field."""
+    for robot_id, robot in game_state['robots'].items():
+        if str(robot_id) != str(ROBOT_ID):
+            return robot
+    return None
+
+def attack_enemy():
+    """
+    Naturalist with nothing left to plant or move: grab the enemy robot and
+    keep pushing into it. Returns once there is planting/moving work again.
+    """
+    grabbed = False
+    next_check = time() + ATTACK_RECHECK_TIME
+    PID_frwd_base.reset()
+    PID_frwd_turn.reset()
+    log("Nothing to plant, attacking")
+    try:
+        while True:
+            game_state = request_state(conn)
+            check_game_on(game_state)
+            game_state = check_game_pause(game_state)
+            check_game_time(game_state)
+            check_robot(game_state)
+            check_button()
+            board.update(game_state)
+
+            if time() >= next_check:
+                next_check = time() + ATTACK_RECHECK_TIME
+                if board.has_work():
+                    log("Work to do again, stop attacking")
+                    return
+
+            me = game_state['robots'][ROBOT_ID]
+            enemy = find_enemy(game_state)
+            if enemy is None:
+                stop_motors()
+                sleep(0.5)
+                continue
+            me_p, enemy_p = Point(me['position']), Point(enemy['position'])
+            distance = get_distance(me_p, enemy_p)
+
+            if grabbed and distance > ATTACK_LOST_DISTANCE:
+                log("Enemy got away")
+                stop_motors()
+                reset_grapple(medium_motor)
+                grabbed = False
+                PID_frwd_turn.reset()
+
+            if grabbed:
+                # Shove at full speed, steering after it
+                speed_left, speed_right = forward_speeds(distance, get_angle(me_p, me['dir'], enemy_p))
+            else:
+                speed_left, speed_right, grab = move_to_grapple(me, enemy, ATTACK_GRAPPLE_DISTANCE)
+                if grab:
+                    stop_motors()
+                    do_grapple(medium_motor)
+                    grabbed = True
+                    PID_frwd_base.reset()
+                    PID_frwd_turn.reset()
+                    continue
+
+            left_motor.run_forever(speed_sp=round(min(max(speed_left, -SPEED_MAX), SPEED_MAX)))
+            right_motor.run_forever(speed_sp=round(min(max(speed_right, -SPEED_MAX), SPEED_MAX)))
+            sleep(LOOP_SLEEP)
+    finally:
+        stop_motors()
+        if grabbed:
+            reset_grapple(medium_motor)
 
 def abort_trip(reason):
     """Drop the current plan (item missed or gone): raise the arm, plan anew."""
@@ -301,10 +371,14 @@ try:
         target = None
 
         if targets is None:
-            # Naturalist with nothing to plant (supply empty / no target):
-            # wait and look again
+            # Naturalist with no trip to make
+            if not board.has_work():
+                # All trees placed and none to move: go push the enemy around
+                attack_enemy()
+                continue
+            # There is work, but no route to it right now: wait and look again
             stop_motors()
-            log("Nothing to plant, waiting...")
+            log("Nothing reachable to plant, waiting...")
             sleep(1)
             game_state = request_state(conn)
             check_game_on(game_state)

@@ -401,6 +401,57 @@ class TestNaturalist(unittest.TestCase):
         self.assertEqual(wp.board[2][3], 0)
 
 
+class TestNaturalistRelocate(unittest.TestCase):
+
+    def wp(self, bricks=(), trees=(), robot=(3, 3)):
+        """bricks/trees: (id, x, y) cells; supply trees go in cell (0, 1)."""
+        wp = Waypoint(role="naturalist")
+        wp.update(game_state(
+            bricks=[(i, "wood") + centre(x, y) for i, x, y in bricks],
+            trees=[(i, "tree") + centre(x, y) for i, x, y in trees],
+            robot=centre(*robot)))
+        return wp
+
+    def test_moves_tree_from_empty_cell_onto_free_brick(self):
+        wp = self.wp(bricks=[("b", 4, 1)], trees=[("lonely", 2, 3)])
+        self.assertTrue(wp.has_work())
+        wp.find_next(P(3, 3))
+        self.assertEqual(wp.next_block["id"], "lonely")
+        self.assertEqual(coords(wp.curr_path)[-1], (2, 3))    # drive to the tree
+        self.assertEqual((wp.next_target.x, wp.next_target.y), (4, 1))
+
+    def test_tree_on_a_brick_stays(self):
+        wp = self.wp(bricks=[("b", 4, 1), ("c", 2, 2)], trees=[("good", 2, 2)])
+        self.assertEqual(wp.misplaced_trees(), [])
+        self.assertFalse(wp.has_work())     # nothing to move -> attack
+        self.assertIsNone(wp.get_path())
+
+    def test_no_free_brick_means_no_move(self):
+        wp = self.wp(bricks=[("b", 4, 1)], trees=[("on_b", 4, 1), ("lonely", 2, 3)])
+        self.assertFalse(wp.has_work())
+
+    def test_supply_first(self):
+        wp = self.wp(bricks=[("b", 4, 1)], trees=[("lonely", 2, 3), ("s", 0, 1)])
+        wp.find_next(P(3, 3))
+        self.assertEqual(wp.next_block["id"], "s")
+
+    def test_moving_brick_is_not_a_target(self):
+        wp = self.wp(bricks=[("b", 4, 1)], trees=[("lonely", 2, 3)])
+        # Enemy drags the brick 200 mm within the same cell
+        x, y = centre(4, 1)
+        wp.update(game_state(bricks=[("b", "wood", x + 200, y)],
+                             trees=[("lonely", "tree") + centre(2, 3)], robot=centre(3, 3)))
+        self.assertIn(P(4, 1), wp.moving_cells)
+        self.assertFalse(wp.has_work())
+        self.assertIsNone(wp.get_path())
+
+    def test_small_jitter_is_not_motion(self):
+        wp = self.wp(bricks=[("b", 4, 1)])
+        x, y = centre(4, 1)
+        wp.update(game_state(bricks=[("b", "wood", x + 20, y - 15)], robot=centre(3, 3)))
+        self.assertEqual(wp.moving_cells, set())
+
+
 class TestBuilderUnchanged(unittest.TestCase):
 
     def test_builder_brings_closest_brick_to_its_base(self):
