@@ -26,7 +26,7 @@ class Waypoint():
 
         self.curr_path = None
         self.next_path = None
-        self.curr_block = None
+        self.next_block = None
         self.OBSTACLES = (-1, -2)
 
     def __str__(self):
@@ -119,8 +119,8 @@ class Waypoint():
         target block is still there and no waypoint of the queued paths
         (or a straight leg between them) has become an obstacle.
         """
-        if self.curr_block is not None:
-            if self.curr_block["id"] not in self.curr["construction_material"]:
+        if self.next_block is not None:
+            if self.next_block["id"] not in self.curr["construction_material"]:
                 return False
 
         for path in (self.curr_path, self.next_path):
@@ -140,10 +140,10 @@ class Waypoint():
 
     
     def get_path(self):
-        if self.curr_path == None and self.next_path == None:
+        if self.curr_path is None and self.next_path is None:
             self.find_next(self.coord_to_map(self.curr_robot))
-        
-        if self.curr_path == None:
+
+        if self.curr_path is None:
             self.noPathFound()
 
         path = self.curr_path
