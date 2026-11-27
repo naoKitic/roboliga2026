@@ -2,8 +2,8 @@ from ev3dev2.motor import LargeMotor, OUTPUT_B, OUTPUT_C, OUTPUT_A, OUTPUT_D
 
 #### CONFIGURATIONS ####################################################
 
-SPEED_MAX = 600 # Max allowed speed by any of the motors
-SPEED_BASE_MAX = 500 # Max allowed speed when going forward. Set lower than 
+SPEED_MAX = 1000 # Max allowed speed by any of the motors
+SPEED_BASE_MAX = 1000 # Max allowed speed when going forward. Set lower than 
                      # speed max to allow turning at this speed
                      
 TOLERANCE = 100 # How close x and y should be to be at that point
@@ -45,7 +45,7 @@ MOTOR_RIGHT_PORT = OUTPUT_B
 ROBOT_ID = '41'
 
 SERVER_URL = "192.168.1.137:8088/game/"
-GAME_ID = "50bb"
+GAME_ID = "66fc"
 
 # For testing using odometry, will not be used in the actual setting 
 TEST_MODE = False
@@ -57,6 +57,6 @@ TRACK_WIDTH_CM = 9.5 # distance between wheels
 BOARD_WIDTH = 3500
 BOARD_HEIGHT = 2500
 
-IGNORE_PAUSE = False
-IGNORE_TIMER = False
-IGNORE_GAME_ON = False
+IGNORE_PAUSE = True
+IGNORE_TIMER = True
+IGNORE_GAME_ON = True

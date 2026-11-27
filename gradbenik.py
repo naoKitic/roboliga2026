@@ -85,10 +85,8 @@ def get_angle(p1, a1, p2) -> float:
     Izračunaj kot, za katerega se mora zavrteti robot, da bo obrnjen proti točki p2.
     Robot se nahaja v točki p1 in ima smer (kot) a1.
     """
-    if TEST_MODE:
-        a = math.degrees(math.atan2(p2.x - p1.x, p2.y-p1.y))
-    else:
-        a = math.degrees(math.atan2(p2.y-p1.y, p2.x - p1.x))
+
+    a = math.degrees(math.atan2(p2.y-p1.y, p2.x - p1.x))
 
     return (a - a1 + 180) % 360 - 180
 
@@ -100,12 +98,8 @@ def get_distance(p1: Point, p2: Point) -> float:
     
 def reset_grapple(touch_sensor, medium_motor, timeout=GRAPPLE_RESET_TIMEOUT):
     start = time()
-    while not touch_sensor.is_pressed:
-        if time() - start > timeout:
-            print("reset_grapple: touch sensor never pressed, giving up")
-            break
-        medium_motor.on_for_rotations(speed=20, rotations=0.05)
-        sleep(0.05)
+    medium_motor.on_for_rotations(speed=50, rotations=0.31)    
+    sleep(0.05)
 
 def do_grapple(touch_sensor, medium_motor):
     medium_motor.reset()
