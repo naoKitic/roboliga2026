@@ -25,6 +25,9 @@ FWD_MIN_SCALE = 0.25 # forward speed is scaled by cos(angle error), but never
                      # below this fraction, so the robot arcs instead of stopping
 GRAPPLE_DISTANCE = 250 # distance to the block at which we rotate and grab
 GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
+GRAPPLE_UP = 0 # arm encoder position when raised (zeroed at startup)
+GRAPPLE_DOWN = -160 # arm encoder position when fully down on the block
+GRAPPLE_SPEED = 50 # arm speed in %
 
 # Game board parameters
 NUM_CELLS_WIDTH = 7

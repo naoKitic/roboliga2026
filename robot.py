@@ -96,15 +96,19 @@ def get_distance(p1: Point, p2: Point) -> float:
     """
     return math.sqrt((p2.x-p1.x)**2 + (p2.y-p1.y)**2)
     
-def reset_grapple(medium_motor, timeout=GRAPPLE_RESET_TIMEOUT):
-    start = time()
-    medium_motor.on_for_degrees(speed=50, degrees=160, brake=True, block=True)
-    sleep(0.05)
+def move_grapple(medium_motor, position, timeout=GRAPPLE_RESET_TIMEOUT):
+    # Absolute target (encoder zeroed once at startup with the arm raised), so a
+    # stalled move never shifts where "up"/"down" are. brake=True -> hold, so the
+    # arm keeps pressing down on the block while driving.
+    medium_motor.on_to_position(speed=GRAPPLE_SPEED, position=position, brake=True, block=False)
+    medium_motor.wait_until_not_moving(timeout=timeout * 1000)
+
+def reset_grapple(medium_motor):
+    move_grapple(medium_motor, GRAPPLE_UP)
 
 def do_grapple(medium_motor):
-    medium_motor.reset()
-    medium_motor.on_for_degrees(speed=-50, degrees=160, brake=True, block=True)
-    sleep(0.5)
+    move_grapple(medium_motor, GRAPPLE_DOWN)
+    sleep(0.2)
     
 def forward_speeds(distance, angle):
     """
@@ -202,8 +206,8 @@ speed_right = 0
 
 board = Waypoint()
 
-# Start with the arm in its known (raised) position, since do_grapple assumes it
-# ~ reset_grapple(medium_motor)
+# The arm must be raised at startup: this position becomes GRAPPLE_UP (0)
+medium_motor.reset()
 
 #### MAIN LOOP #########################################################
 # ~ for point in targets:
