@@ -96,12 +96,12 @@ def get_distance(p1: Point, p2: Point) -> float:
     """
     return math.sqrt((p2.x-p1.x)**2 + (p2.y-p1.y)**2)
     
-def reset_grapple(touch_sensor, medium_motor, timeout=GRAPPLE_RESET_TIMEOUT):
+def reset_grapple(medium_motor, timeout=GRAPPLE_RESET_TIMEOUT):
     start = time()
     medium_motor.on_for_rotations(speed=50, rotations=0.31)    
     sleep(0.05)
 
-def do_grapple(touch_sensor, medium_motor):
+def do_grapple(medium_motor):
     medium_motor.reset()
     medium_motor.on_for_degrees(speed=-50, degrees=112, brake=True, block=True)
     sleep(0.5)
@@ -184,7 +184,6 @@ left_motor = LargeMotor(MOTOR_LEFT_PORT)
 right_motor = LargeMotor(MOTOR_RIGHT_PORT)
 
 medium_motor = MediumMotor(OUTPUT_D)
-touch_sensor = TouchSensor(INPUT_1)
 
 speed_left = 0
 speed_right = 0
@@ -192,7 +191,7 @@ speed_right = 0
 board = Waypoint()
 
 # Start with the arm in its known (raised) position, since do_grapple assumes it
-reset_grapple(touch_sensor, medium_motor)
+reset_grapple(medium_motor)
 
 #### MAIN LOOP #########################################################
 # ~ for point in targets:
@@ -296,7 +295,7 @@ try:
                     else:
                         # Delivered at the base: stop and release the block
                         stop_motors()
-                        reset_grapple(touch_sensor, medium_motor)
+                        reset_grapple(medium_motor)
                         is_block_path = True
                         arrived = True
                     continue
@@ -357,7 +356,7 @@ try:
                 if grapple:
                     # Stop the wheels first: do_grapple blocks for a while
                     stop_motors()
-                    do_grapple(touch_sensor, medium_motor)
+                    do_grapple(medium_motor)
                     arrived = True
                     continue
 
@@ -395,6 +394,6 @@ except BaseException as err:
     try:
         medium_motor.stop_action = "coast"
         medium_motor.off()
-        reset_grapple(touch_sensor, medium_motor)
+        reset_grapple(medium_motor)
     except BaseException:
         traceback.print_exc()    
