@@ -531,6 +531,9 @@ try:
                     stop_motors()
                     reset_grapple(medium_motor)
                     print(f"Planted tree at ({target.x},{target.y})")
+                    # Never pick this cell again, even before the server
+                    # reports the tree lying there
+                    board.mark_planted(board.next_target)
                     board.carrying_id = None
                     is_block_path = True
                     arrived = True

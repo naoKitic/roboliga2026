@@ -33,6 +33,10 @@ class Waypoint():
         self.next_target = None     # naturalist: cell the tree gets planted in
         self.supply = {}            # naturalist: trees lying in our base
         self.carrying_id = None     # naturalist: id of the tree we hold
+        # naturalist: cells we already planted in. The server only reports the
+        # dropped tree after a delay, and the board was last updated while we
+        # still held it, so without this the same cell gets picked again.
+        self.planted = set()
         # -3: builder base, a no-go cell for the naturalist (never set for the builder)
         self.OBSTACLES = (-1, -2, -3)
 
@@ -226,13 +230,18 @@ class Waypoint():
             pickups.append((tree["id"], "trees", cell, 1))
         return pickups
 
+    def mark_planted(self, cell):
+        """Remember that a tree was dropped in this cell (map coords)."""
+        self.planted.add((cell.x, cell.y))
+
     def brick_targets(self):
         """(cell, rank) for every brick cell without a tree, outside both bases."""
         targets = []
         for y in range(NUM_CELLS_HEIGHT):
             for x in range(NUM_CELLS_WIDTH):
                 cell = Point({'x': x, 'y': y})
-                if self.board[y][x] > 0 and cell not in self.forbidden:
+                if self.board[y][x] > 0 and cell not in self.forbidden \
+                        and (x, y) not in self.planted:
                     targets.append((cell, 0))
         return targets
 
@@ -246,7 +255,8 @@ class Waypoint():
         for y in range(NUM_CELLS_HEIGHT):
             for x in range(NUM_CELLS_WIDTH):
                 cell = Point({'x': x, 'y': y})
-                if self.board[y][x] != 0 or cell in self.forbidden:
+                if self.board[y][x] != 0 or cell in self.forbidden \
+                        or (x, y) in self.planted:
                     continue
                 rank = min(abs(x - b.x) + abs(y - b.y) for b in self.builder_base)
                 targets.append((cell, rank))
