@@ -27,6 +27,15 @@ LEG_PENALTY = 0.5 # path finding: extra cost (in cells) per waypoint, so a route
                   # only adds a stop/turn when it is at least this much shorter
 GRAPPLE_DISTANCE = 250 # distance to the block at which we rotate and grab
 GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
+GRAPPLE_DISTANCE_TOL = 40 # grab only when the block is GRAPPLE_DISTANCE +- this
+                          # away (closer: back up first, it would be under the arm)
+GRAPPLE_START_DISTANCE = 600 # on the last leg, switch to the grab approach once
+                             # the block is this close
+GRAPPLE_APPROACH_KP = 3 # grab approach: wheel speed per mm of distance error
+GRAPPLE_APPROACH_SPEED = 300 # max wheel speed while lining up with the block
+GRAPPLE_SPEED_MIN = 80 # min wheel speed while lining up (so the wheels don't stall)
+CARRY_LOST_DISTANCE = 450 # carried item further than this from the robot ...
+CARRY_LOST_TICKS = 3 # ... for this many updates in a row = grab missed / dropped
 GRAPPLE_UP = 0 # arm encoder position when raised (zeroed at startup)
 GRAPPLE_DOWN = -160 # arm encoder position when fully down on the block
 GRAPPLE_SPEED = 50 # arm speed in %

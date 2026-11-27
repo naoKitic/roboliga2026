@@ -128,30 +128,53 @@ def forward_speeds(distance, angle):
 
 # robot location and block location are dicts given from request
 def move_to_grapple(robot_location, block_location):
+    """
+    Line up so the block is GRAPPLE_DISTANCE (+- GRAPPLE_DISTANCE_TOL) straight
+    ahead, slowly so the position from the server (which lags) stays valid.
+    Returns (speed_left, speed_right, grapple).
+    """
     robot_point = Point(robot_location['position'])
     block_point = Point(block_location['position'])
     robot_dir = robot_location['dir']
 
     distance = get_distance(robot_point, block_point)
     angle = get_angle(robot_point, robot_dir, block_point)  # robot heading -> block
+    error = distance - GRAPPLE_DISTANCE
 
-    speed_left = 0
-    speed_right = 0
-    grapple = False
+    if error < -GRAPPLE_DISTANCE_TOL:
+        # Overshot: back straight up (the angle is unreliable this close)
+        back = max(error * GRAPPLE_APPROACH_KP, -GRAPPLE_APPROACH_SPEED)
+        back = min(back, -GRAPPLE_SPEED_MIN)
+        return back, back, False
 
-    if distance > GRAPPLE_DISTANCE and abs(angle) <= ANGLE_TOLERANCE_FORWARD:
-        # Far and roughly facing the block: drive toward it
-        speed_left, speed_right = forward_speeds(distance, angle)
-    elif abs(angle) > ANGLE_TOLERANCE:
-        # Close enough, or facing the wrong way: rotate in place until the
-        # front faces the block
-        turn = PID_frwd_turn.update(measurement=angle)
-        speed_right = turn
-        speed_left = -turn
-    else:
-        grapple = True
+    in_range = error <= GRAPPLE_DISTANCE_TOL
+    turn = PID_frwd_turn.update(measurement=angle)
+    if abs(angle) > (ANGLE_TOLERANCE if in_range else ANGLE_TOLERANCE_FORWARD):
+        # Facing the wrong way: rotate in place, but not so slow it stalls
+        turn = math.copysign(max(abs(turn), GRAPPLE_SPEED_MIN), turn)
+        return -turn, turn, False
 
-    return speed_left, speed_right, grapple
+    if in_range:
+        return 0, 0, True
+
+    # Roughly facing the block: creep closer while steering
+    forward = min(max(error * GRAPPLE_APPROACH_KP, GRAPPLE_SPEED_MIN), GRAPPLE_APPROACH_SPEED)
+    turn = min(max(turn, -forward), forward)
+    return forward - turn, forward + turn, False
+
+def target_item(game_state):
+    """Live server entry of the block/tree we go for (or carry), None if gone."""
+    return game_state['objects'].get(board.next_block['key'], {}).get(board.next_block['id'])
+
+def abort_trip(reason):
+    """Drop the current plan (item missed or gone): raise the arm, plan anew."""
+    print(reason + ", replanning")
+    stop_motors()
+    reset_grapple(medium_motor)
+    board.curr_path = None
+    board.next_path = None
+    board.carrying_id = None
+
 #### INITIALIZATIONS ###################################################
 
 # Pid for pure turning
@@ -235,6 +258,7 @@ try:
         state = State.FORWARD
         state_old = State.IDLE
         arrived = False 
+        lost_ticks = 0
          
         targets = board.get_path()
         target = None
@@ -316,6 +340,35 @@ try:
             robot_dir = game_state['robots'][ROBOT_ID]['dir']
             
             board.update(game_state)
+
+            # Carrying: if the item stays far from us, the grab missed (or it
+            # fell out) - go find something to pick up again.
+            if not is_block_path and state != State.GRAB_BLOCK:
+                item = target_item(game_state)
+                if item is not None and get_distance(curr, Point(item['position'])) > CARRY_LOST_DISTANCE:
+                    lost_ticks += 1
+                else:
+                    lost_ticks = 0
+                if lost_ticks >= CARRY_LOST_TICKS:
+                    abort_trip("Not carrying anything")
+                    is_block_path = True
+                    arrived = True
+                    continue
+
+            # Last leg to the block: hand over to the slow grab approach once
+            # near the block itself (it can sit anywhere in its cell, so driving
+            # to the cell centre often ran over it).
+            if is_block_path and state in (State.TURN, State.FORWARD) \
+                    and target_idx >= len(targets) - 1:
+                item = target_item(game_state)
+                if item is None:
+                    abort_trip("Target is gone")
+                    arrived = True
+                    continue
+                if get_distance(curr, Point(item['position'])) <= GRAPPLE_START_DISTANCE:
+                    is_block_path = False
+                    state = State.GRAB_BLOCK
+                    continue
 
             # Only waypoint-following states can "arrive"; GRAB_BLOCK must not be
             # overridden while we're still standing on the last waypoint.
@@ -408,9 +461,12 @@ try:
                     PID_frwd_turn.reset()
 
                 robot_location = game_state['robots'][ROBOT_ID]
-                # board.curr uses the same ids find_next picked the block by
-                
-                block_location = board.curr[board.next_block['key']][board.next_block['id']]
+                block_location = target_item(game_state)
+                if block_location is None:
+                    abort_trip("Target is gone")
+                    is_block_path = True
+                    arrived = True
+                    continue
                 speed_left, speed_right, grapple = move_to_grapple(robot_location, block_location)
 
                 if grapple:
