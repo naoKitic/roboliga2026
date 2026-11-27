@@ -178,7 +178,7 @@ print('%.4f s' % (conn.test_delay(num_iters=10)))
 targets = []
 
 target_idx = 1
-state = State.TURN
+state = State.FORWARD
 state_old = State.IDLE
 left_motor = LargeMotor(MOTOR_LEFT_PORT)
 right_motor = LargeMotor(MOTOR_RIGHT_PORT)
@@ -216,7 +216,7 @@ try:
     # Main loop
     while True:
         target_idx = 1
-        state = State.TURN
+        state = State.FORWARD
         state_old = State.IDLE
         arrived = False 
          
@@ -318,7 +318,7 @@ try:
                 angle = get_angle(curr, robot_dir, target)
                 turn = PID_turn.update(measurement=angle)
                 
-                if abs(angle) <= ANGLE_TOLERANCE:
+                if abs(angle) <= ANGLE_TOLERANCE_FORWARD:
                     state = State.FORWARD
                     continue
                 
