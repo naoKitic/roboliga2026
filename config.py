@@ -14,6 +14,8 @@ TOLERANCE_MID = 260 # Same for intermediate waypoints: switching to the next leg
 TOLERANCE_TIGHT = 150 # intermediate waypoint next to a tree cell: get this close
                       # (x and y), then rotate in place - no corner cutting
 PASS_RADIUS_TIGHT = 200 # ... and only count it as passed when this close
+TIGHT_ANGLE_TURN_ENTER = 45 # ... rotate in place there only for a corner sharper than
+                            # this (deg); a gentler curve doesn't reach the tree cell
 PASS_RADIUS = 450 # An intermediate waypoint that is already behind the robot
                   # and closer than this counts as reached (no spinning back)
 ANGLE_TOLERANCE_FORWARD = 50 # grapple only: drive toward the block when the

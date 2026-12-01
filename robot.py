@@ -627,8 +627,9 @@ try:
                         continue
                     # Only rotate in place for a sharp corner; otherwise curve
                     # into the next leg without stopping. Next to a tree cell
-                    # always line up on the spot first.
-                    enter = turn_exit if tight[target_idx - 1] else turn_enter
+                    # a sharper-than-gentle corner is lined up on the spot first.
+                    enter = min(TIGHT_ANGLE_TURN_ENTER, turn_enter) if tight[target_idx - 1] \
+                        else turn_enter
                     if abs(get_angle(curr, robot_dir, target)) > enter:
                         PID_turn.reset()    # state may stay TURN, so reset explicitly
                         state = State.TURN
