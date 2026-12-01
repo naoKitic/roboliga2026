@@ -353,17 +353,21 @@ class TestNaturalist(unittest.TestCase):
                        trees=self.supply(("a", "tree")), board_trees=[(2, 1)])
         self.assertEqual((wp.next_target.x, wp.next_target.y), (5, 3))
 
-    def test_fallback_walls_in_builder_base(self):
-        # All brick cells planted -> plant right next to the builder base
+    def test_fallback_plants_next_to_own_base(self):
+        # All brick cells planted -> plant right next to the naturalist base
         wp = self.plan(bricks=[("planted", "wood", 2, 1)],
                        trees=self.supply(("a", "tree")), board_trees=[(2, 1)])
         target = (wp.next_target.x, wp.next_target.y)
-        self.assertIn(target, [(5, 1), (5, 2), (6, 0), (6, 3)])
+        self.assertIn(target, [(1, 1), (1, 2), (0, 0), (0, 3)])
 
-    def test_fallback_fills_last_gap_to_builder_base(self):
-        wp = self.plan(trees=self.supply(("a", "tree")),
-                       board_trees=[(5, 1), (5, 2), (6, 0)])
-        self.assertEqual((wp.next_target.x, wp.next_target.y), (6, 3))
+    def test_fallback_keeps_an_exit_from_own_base(self):
+        # Three of the four cells around our base are planted: the fourth
+        # would wall in the supply (and us), so plant further out instead
+        wp = self.plan(trees=self.supply(("a", "tree")), robot=(1, 3),
+                       board_trees=[(1, 1), (1, 2), (0, 0)])
+        target = (wp.next_target.x, wp.next_target.y)
+        self.assertNotEqual(target, (0, 3))
+        self.assertNotIn(target, [(6, 1), (6, 2)])
 
     def test_bricks_before_fallback(self):
         wp = self.plan(bricks=[("b", "wood", 1, 3)], trees=self.supply(("a", "tree")))
@@ -376,14 +380,14 @@ class TestNaturalist(unittest.TestCase):
                        board_trees=[(1, 1), (1, 2), (0, 3)])
         self.assertEqual((wp.next_target.x, wp.next_target.y), (3, 3))
 
-    def test_full_game_walls_in_builder_base(self):
-        # Plant tree after tree: bricks first, then the builder base gets sealed
+    def test_full_game_plants_near_own_base_and_keeps_it_open(self):
+        # Plant tree after tree: bricks first, then cells near our base
         supply = self.supply(*[("c%d" % i, "cherry") for i in range(3)]) + \
-                 self.supply(*[("n%d" % i, "tree") for i in range(5)], cell=(0, 2))
+                 self.supply(*[("n%d" % i, "tree") for i in range(7)], cell=(0, 2))
         bricks = [(i, "wood") + centre(x, y)
                   for i, x, y in (("b1", 2, 1), ("b2", 4, 3), ("b3", 3, 0), ("b4", 5, 3))]
         planted, robot, targets = [], (0, 1), []
-        for _ in range(8):
+        for _ in range(10):
             wp = Waypoint(role="naturalist")
             wp.update(game_state(bricks=bricks, trees=supply + planted, robot=centre(*robot)))
             wp.find_next(P(*robot))
@@ -398,13 +402,17 @@ class TestNaturalist(unittest.TestCase):
             robot = coords(wp.next_path)[-2]
         # The four brick cells come first
         self.assertEqual(set(targets[:4]), {(2, 1), (4, 3), (3, 0), (5, 3)})
-        # Builder base can no longer be reached from the rest of the board
-        wall = Waypoint(role="builder")
-        for _, _, x, y in planted:
-            cell = wall.coord_to_map(P(x, y))
-            wall.board[cell.y][cell.x] = -1
-        self.assertIsNone(wall.find_path(P(0, 0), P(6, 1)))
-        self.assertIsNone(wall.find_path(P(0, 0), P(6, 2)))
+        # Then cells close to our own base (not the builder's). Not strictly
+        # closest first: a cell that would cut off a pocket waits until the
+        # pocket itself is planted.
+        dist = lambda c: min(abs(c[0] - 0) + abs(c[1] - b) for b in (1, 2))
+        fallback = targets[4:]
+        self.assertEqual(dist(fallback[0]), 1)
+        self.assertTrue(all(c[0] <= 2 for c in fallback), fallback)
+        # Our base still has a way out
+        wp = Waypoint(role="naturalist")
+        wp.update(game_state(bricks=bricks, trees=planted, robot=centre(*robot)))
+        self.assertTrue(wp._reachable_from_supply() - {(0, 1), (0, 2)})
 
     def test_planted_cell_not_picked_again_before_server_sees_tree(self):
         # The board was last updated while we still held the cherry, so the
