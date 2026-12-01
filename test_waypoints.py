@@ -174,6 +174,7 @@ class TestFindNext(unittest.TestCase):
             },
         })
         to_block = wp.get_path()
+        wp.curr_robot = P(2300, 800)        # drove there and grabbed it
         to_base = wp.get_path()
         self.assertEqual(wp.next_block["id"], "near")
         self.assertEqual(coords(to_block)[0], (0, 0))
@@ -588,6 +589,15 @@ class TestBuilderUnchanged(unittest.TestCase):
                                      ("on", "wood") + centre(2, 1)],
                              robot=centre(0, 0)))
         self.assertEqual(coords(wp.get_path())[-1], (2, 1))
+
+    def test_leg_home_is_planned_from_where_the_robot_grabbed(self):
+        # Block in (4,2): from its cell base (6,2) is nearest. The robot grabs it
+        # from (5,1), where (6,1) is nearest: go there, straight.
+        wp = Waypoint(role="builder")
+        wp.update(game_state(bricks=[("b", "wood") + centre(4, 2)], robot=centre(0, 2)))
+        self.assertEqual(coords(wp.get_path())[-1], (4, 2))
+        wp.curr_robot = P(*centre(5, 1))
+        self.assertEqual(coords(wp.get_path()), [(5, 1), (6, 1)])
 
     def test_wall_distance_ahead_of_block(self):
         wp = make_wp()

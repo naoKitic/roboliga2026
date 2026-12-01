@@ -197,12 +197,29 @@ class Waypoint():
     
     
     def get_path(self):
+        # Off the grid (followed a block over the edge): plan from the
+        # nearest cell, an off-grid start has no routes at all
+        c = self.coord_to_map(self.curr_robot)
+        start = Point({'x': min(max(c.x, 0), NUM_CELLS_WIDTH - 1),
+                       'y': min(max(c.y, 0), NUM_CELLS_HEIGHT - 1)})
         if self.curr_path is None and self.next_path is None:
-            # Off the grid (followed a block over the edge): plan from the
-            # nearest cell, an off-grid start has no routes at all
-            c = self.coord_to_map(self.curr_robot)
-            self.find_next(Point({'x': min(max(c.x, 0), NUM_CELLS_WIDTH - 1),
-                                  'y': min(max(c.y, 0), NUM_CELLS_HEIGHT - 1)}))
+            self.find_next(start)
+        elif self.next_path is None and self.role == "builder":
+            # Leg home: it was planned from the pickup cell before the grab;
+            # plan it again from where we really are, to the nearest base cell
+            # A base cell in plain view from our exact position beats any grid
+            # route (those bend at cell centres); else the shortest grid route
+            carried = (self.next_block['id'],) if self.next_block else ()
+            homes = []
+            for b in self.base:
+                end = self.map_to_coord(b)
+                if self.clear_path(self.curr_robot, end, self.avoid_blocks([self.curr_robot, end], carried)):
+                    homes.append((hypot(end.x - self.curr_robot.x, end.y - self.curr_robot.y), [start, b]))
+            if not homes:
+                r = self.routes(start)
+                homes = [(r[b][0], self.path_to(r, b)) for b in self.base if self.path_to(r, b)]
+            if homes:
+                self.curr_path = min(homes, key=lambda h: h[0])[1]
 
         if self.curr_path is None:
             return None     # no route right now; caller waits and replans

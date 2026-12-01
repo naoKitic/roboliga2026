@@ -25,6 +25,10 @@ ANGLE_TURN_ENTER = 75 # while driving, stop and rotate in place only when the
 ANGLE_TURN_EXIT = 25  # ... and keep rotating until it is below this (hysteresis)
 NEAR_TARGET_RADIUS = 350 # closer than this to a waypoint never rotate in place
                          # (angle to a nearby point swings wildly)
+TURN_RATE = 0.6 # robot rotation (deg/s) per unit of wheel speed when turning in
+                # place = wheel diameter / track width (56 mm wheels, 95 mm track).
+                # Caps turns so a slow server can't make the robot overshoot and spin.
+                # Too high is safe (turns gentler); still swinging back and forth: raise
 TURN_SPEED_MIN = 150 # min wheel speed while rotating in place (avoids crawling)
 FWD_TURN_MAX = 500 # max steering correction while driving forward
 CARRY_ANGLE_TURN_ENTER = 30 # carrying a block: turn in place above this heading

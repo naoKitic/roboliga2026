@@ -28,7 +28,22 @@ def stop_motors():
     left_motor.stop(stop_action="brake")
     right_motor.stop(stop_action="brake")
 
+# Time between the last two server readings (s): how long each command runs
+# before the robot sees what it did (see limit_turn)
+last_request = 0.0
+tick_dt = 0.1
+
+def limit_turn(turn, angle):
+    """
+    Cap a rotation command so that until the next reading the robot turns at
+    most half of the angle still to go. With a slow server a faster turn
+    overshoots, the correction overshoots further and the robot spins.
+    """
+    cap = abs(angle) / (2 * TURN_RATE * tick_dt)
+    return min(max(turn, -cap), cap)
+
 def request_state(conn):
+    global last_request, tick_dt
     first_fail = None
     stopped = False
     for _ in range(600):
@@ -42,6 +57,9 @@ def request_state(conn):
                 log("Connections error, retrying... (-1)")
 
         if state != -1:
+            now = time()
+            tick_dt = min(max(now - last_request, 0.02), 1.0)
+            last_request = now
             return state
 
         # One failed request is common: keep driving on the last command and
@@ -127,7 +145,7 @@ def forward_speeds(distance, angle, turn_max=FWD_TURN_MAX):
     base = PID_frwd_base.update(measurement=distance)
     turn = PID_frwd_turn.update(measurement=angle)
     base = min(max(base, -SPEED_BASE_MAX), SPEED_BASE_MAX)
-    turn = min(max(turn, -turn_max), turn_max)
+    turn = limit_turn(min(max(turn, -turn_max), turn_max), angle)
 
     forward = -base * max(FWD_MIN_SCALE, math.cos(math.radians(min(abs(angle), 90))))
     forward = min(forward, SPEED_MAX - abs(turn))
@@ -200,7 +218,7 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
     if in_range or abs(angle) > ANGLE_TOLERANCE_FORWARD:
         # Right distance but off to the side, or facing the wrong way:
         # rotate in place, but not so slow it stalls
-        turn = math.copysign(max(abs(turn), GRAPPLE_SPEED_MIN), turn)
+        turn = limit_turn(math.copysign(max(abs(turn), GRAPPLE_SPEED_MIN), turn), angle)
         del creep[:]
         return -turn, turn, False
 
@@ -219,10 +237,10 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
             # Seen often? The real touching distance is above GRAPPLE_DISTANCE + TOL
             log("Block touches the grapple at %d mm, grabbing" % distance)
             return 0, 0, True
-        turn = math.copysign(max(abs(turn), GRAPPLE_SPEED_MIN), turn)
+        turn = limit_turn(math.copysign(max(abs(turn), GRAPPLE_SPEED_MIN), turn), angle)
         return -turn, turn, False       # touching but off to the side: line up
     forward = min(max(error * GRAPPLE_APPROACH_KP, GRAPPLE_SPEED_MIN), GRAPPLE_APPROACH_SPEED)
-    turn = min(max(turn, -forward), forward)
+    turn = limit_turn(min(max(turn, -forward), forward), angle)
     return forward - turn, forward + turn, False
 
 def target_item(game_state):
@@ -604,11 +622,14 @@ try:
                              (target.y - curr.y) * (target.y - prev.y) < 0
                     reached = behind and get_distance(curr, target) <= \
                         (PASS_RADIUS_TIGHT if is_tight else PASS_RADIUS)
-                if not reached and not is_last \
-                        and board.clear_path(curr, targets[target_idx + 1], avoid):
-                    # The waypoint after this one is already in plain view: head
-                    # straight for it instead of detouring through this cell centre
-                    reached = True
+                if not reached and not is_last:
+                    # A later waypoint already in plain view: head straight for
+                    # the furthest one instead of detouring through cell centres
+                    for j in range(len(targets) - 1, target_idx, -1):
+                        if board.clear_path(curr, targets[j], avoid):
+                            target_idx = j - 1      # LOAD_NEXT moves on to j
+                            reached = True
+                            break
                 if reached:
                     log(f"Arrived at ({target.x},{target.y})!")
                     state = State.LOAD_NEXT
@@ -666,6 +687,7 @@ try:
                     turn = math.copysign(TURN_SPEED_MIN, turn)
                 if carrying:
                     turn = min(max(turn, -CARRY_TURN_SPEED_MAX), CARRY_TURN_SPEED_MAX)
+                turn = limit_turn(turn, angle)
                 speed_left = -turn
                 speed_right = turn
                 
