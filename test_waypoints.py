@@ -581,6 +581,14 @@ class TestBuilderUnchanged(unittest.TestCase):
         self.assertFalse(wp.clear_path(P(*centre(0, 0)), P(*centre(4, 0)), [P(1300, 320)]))
         self.assertTrue(wp.clear_path(P(*centre(0, 0)), P(*centre(4, 0)), [P(1300, 600)]))
 
+    def test_brick_off_the_grid_does_not_crash_planning(self):
+        # A brick pushed past the last row (cell y = 4) used to raise IndexError
+        wp = Waypoint(role="builder")
+        wp.update(game_state(bricks=[("off", "wood", 1300, 2400),
+                                     ("on", "wood") + centre(2, 1)],
+                             robot=centre(0, 0)))
+        self.assertEqual(coords(wp.get_path())[-1], (2, 1))
+
     def test_wall_distance_ahead_of_block(self):
         wp = make_wp()
         # Driving right toward a block 60 mm from the right wall (x = 3550)

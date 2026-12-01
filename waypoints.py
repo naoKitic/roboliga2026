@@ -416,7 +416,7 @@ class Waypoint():
             from_robot = self.routes(start_p)
             # A planted tree's cell is an obstacle, so routes can't end there:
             # search from such pickups instead (routes() may start in an obstacle)
-            blocked = any(self._is_obstacle(p[2].x, p[2].y) for p in pickups)
+            blocked = any(self._in_tree_cell(p[2]) for p in pickups)   # bounds-checked: bricks can lie off the grid
             from_drops = len(dropoffs) <= len(pickups) and not blocked
             searched = {}
             for c in ([d for d, _ in dropoffs] if from_drops else [p[2] for p in pickups]):
