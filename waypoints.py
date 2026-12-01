@@ -195,9 +195,6 @@ class Waypoint():
 
         return True
     
-    def noPathFound(self):      # TODO: move green or end game
-        raise Exception("No path found")
-
     
     def get_path(self):
         if self.curr_path is None and self.next_path is None:
@@ -208,9 +205,7 @@ class Waypoint():
                                   'y': min(max(c.y, 0), NUM_CELLS_HEIGHT - 1)}))
 
         if self.curr_path is None:
-            if self.role == "naturalist":
-                return None     # nothing to plant right now; caller waits
-            self.noPathFound()
+            return None     # no route right now; caller waits and replans
 
         path = self.curr_path
         self.curr_path = self.next_path
