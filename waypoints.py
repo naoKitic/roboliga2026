@@ -406,54 +406,62 @@ class Waypoint():
             needed = self._protected_cells() & self._reachable_from_supply()
             dropoffs = [(c, r) for c, r in dropoffs if self._keeps_board_open(c, needed)]
 
-        # Routes are symmetric: search from whichever side has fewer cells
-        # (builder: 2 base cells, naturalist: 1-2 supply cells) plus the robot.
-        from_robot = self.routes(start_p)
-        # A planted tree's cell is an obstacle, so routes can't end there:
-        # search from such pickups instead (routes() may start in an obstacle)
-        blocked = any(self._is_obstacle(p[2].x, p[2].y) for p in pickups)
-        from_drops = len(dropoffs) <= len(pickups) and not blocked
-        searched = {}
-        for c in ([d for d, _ in dropoffs] if from_drops else [p[2] for p in pickups]):
-            if c not in searched:
-                searched[c] = self.routes(c)
+        # We may stand in a tree cell (just took a brick from under a tree):
+        # treat it as free, else no route can end at the robot
+        saved = self.board[start_p.y][start_p.x]
+        self.board[start_p.y][start_p.x] = 0 if saved in self.OBSTACLES else saved
+        try:
+            # Routes are symmetric: search from whichever side has fewer cells
+            # (builder: 2 base cells, naturalist: 1-2 supply cells) plus the robot.
+            from_robot = self.routes(start_p)
+            # A planted tree's cell is an obstacle, so routes can't end there:
+            # search from such pickups instead (routes() may start in an obstacle)
+            blocked = any(self._is_obstacle(p[2].x, p[2].y) for p in pickups)
+            from_drops = len(dropoffs) <= len(pickups) and not blocked
+            searched = {}
+            for c in ([d for d, _ in dropoffs] if from_drops else [p[2] for p in pickups]):
+                if c not in searched:
+                    searched[c] = self.routes(c)
 
-        for item_id, key, cell, factor in pickups:
-            path_to_item = self.path_to(from_robot, cell)
-            to_item = path_to_item and from_robot[cell][0]
-            if path_to_item is None and cell in searched:
-                back = self.path_to(searched[cell], start_p)
-                if back:
-                    path_to_item = back[::-1]
-                    to_item = searched[cell][start_p][0]
-            if path_to_item is None:
-                continue    # item unreachable from the robot
+            for item_id, key, cell, factor in pickups:
+                path_to_item = self.path_to(from_robot, cell)
+                to_item = path_to_item and from_robot[cell][0]
+                if path_to_item is None and cell in searched:
+                    back = self.path_to(searched[cell], start_p)
+                    if back:
+                        path_to_item = back[::-1]
+                        to_item = searched[cell][start_p][0]
+                if path_to_item is None:
+                    continue    # item unreachable from the robot
 
-            # Best drop-off from this pickup
-            drop_best = None
-            for drop_cell, rank in dropoffs:
-                if from_drops:
-                    r = searched[drop_cell]
-                    path = self.path_to(r, cell)
-                    path = path and path[::-1]
-                    dist = path and r[cell][0]
-                else:
-                    r = searched[cell]
-                    path = self.path_to(r, drop_cell)
-                    dist = path and r[drop_cell][0]
-                if path is None:
-                    continue    # drop-off unreachable from this pickup
-                score = (rank, dist)
-                if drop_best is None or score < drop_best[0]:
-                    drop_best = (score, path, drop_cell)
-            if drop_best is None:
-                continue
+                # Best drop-off from this pickup
+                drop_best = None
+                for drop_cell, rank in dropoffs:
+                    if from_drops:
+                        r = searched[drop_cell]
+                        path = self.path_to(r, cell)
+                        path = path and path[::-1]
+                        dist = path and r[cell][0]
+                    else:
+                        r = searched[cell]
+                        path = self.path_to(r, drop_cell)
+                        dist = path and r[drop_cell][0]
+                    if path is None:
+                        continue    # drop-off unreachable from this pickup
+                    score = (rank, dist)
+                    if drop_best is None or score < drop_best[0]:
+                        drop_best = (score, path, drop_cell)
+                if drop_best is None:
+                    continue
 
-            (rank, drop_dist), path_to_drop, drop_cell = drop_best
-            score = (rank, (drop_dist + to_item) * factor)
-            if best_score is None or score < best_score:
-                best_score = score
-                best = (item_id, key, cell, path_to_item, path_to_drop, drop_cell)
+                (rank, drop_dist), path_to_drop, drop_cell = drop_best
+                score = (rank, (drop_dist + to_item) * factor)
+                if best_score is None or score < best_score:
+                    best_score = score
+                    best = (item_id, key, cell, path_to_item, path_to_drop, drop_cell)
+
+        finally:
+            self.board[start_p.y][start_p.x] = saved
 
         if best is None:
             self.curr_path = None
@@ -556,9 +564,7 @@ class Waypoint():
         the first/last cell (stood on / picked up) and skip_ids are ignored.
         Only geometry per leg and block - no grid search, cheap on the EV3.
         """
-        ends = (self.coord_to_map(points[0]), self.coord_to_map(points[-1]))
-        blocks = [Point(b["position"]) for i, b in self.curr["construction_material"].items()
-                  if i not in skip_ids and self.coord_to_map(Point(b["position"])) not in ends]
+        blocks = self.avoid_blocks(points, skip_ids)
         out = [points[0]]
         for p in points[1:]:
             out += self._detour_leg(out[-1], p, blocks, BLOCK_DETOUR_DEPTH)
@@ -686,3 +692,74 @@ class Waypoint():
             if self._is_obstacle(x, y):
                 return False
         return True
+
+    def _clear_of_obstacles(self, ax, ay, bx, by):
+        """Segment in cell units (cell centres are integers) clear of obstacle cells."""
+        r = TREE_CLEARANCE / 500    # mm -> cells
+        for y in range(max(0, floor(min(ay, by) - 1)), min(NUM_CELLS_HEIGHT, floor(max(ay, by) + 2))):
+            for x in range(max(0, floor(min(ax, bx) - 1)), min(NUM_CELLS_WIDTH, floor(max(ax, bx) + 2))):
+                if self._is_obstacle(x, y) and \
+                        _seg_box_dist(ax, ay, bx, by, x - 0.5, y - 0.5, x + 0.5, y + 0.5) < r:
+                    return False
+        return True
+
+    def wall_distance(self, frm: Point, to: Point):
+        """
+        World points: how far past `to` the board's wall is, going straight
+        on in the direction frm -> to (0 if `to` is already outside).
+        """
+        d = hypot(to.x - frm.x, to.y - frm.y)
+        if d < 1:
+            return float("inf")
+        ux, uy = (to.x - frm.x) / d, (to.y - frm.y) / d
+        # Walls at the outer cell edges (cell centres at 300 + 500 * i)
+        x0, x1, y0, y1 = 50, 50 + 500 * NUM_CELLS_WIDTH, 50, 50 + 500 * NUM_CELLS_HEIGHT
+        ts = [((x1 if ux > 0 else x0) - to.x) / ux] if ux else []
+        ts += [((y1 if uy > 0 else y0) - to.y) / uy] if uy else []
+        return max(0, min(ts))
+
+    def avoid_blocks(self, points, skip_ids=()):
+        """World positions of the blocks a path must not push (see detour)."""
+        ends = (self.coord_to_map(points[0]), self.coord_to_map(points[-1]))
+        return [Point(b["position"]) for i, b in self.curr["construction_material"].items()
+                if i not in skip_ids and self.coord_to_map(Point(b["position"])) not in ends]
+
+    def clear_path(self, a: Point, b: Point, blocks):
+        """
+        World points: True if driving straight a -> b keeps TREE_CLEARANCE from
+        tree cells and BLOCK_CLEARANCE from the given blocks (so a waypoint in
+        between can be skipped).
+        """
+        for blk in blocks:
+            if _seg_point_dist(a.x, a.y, b.x, b.y, blk.x, blk.y) < BLOCK_CLEARANCE - 1:
+                return False
+        to_cell = lambda v: (v - 300) / 500     # world -> cell units, centres on integers
+        return self._clear_of_obstacles(to_cell(a.x), to_cell(a.y), to_cell(b.x), to_cell(b.y))
+
+
+def _seg_point_dist(ax, ay, bx, by, px, py):
+    dx, dy = bx - ax, by - ay
+    t = 0 if dx == dy == 0 else max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+    return hypot(ax + t * dx - px, ay + t * dy - py)
+
+
+def _seg_box_dist(ax, ay, bx, by, x0, y0, x1, y1):
+    """Distance between segment a-b and the box [x0, x1] x [y0, y1] (0 if they touch)."""
+    # Does the segment enter the box? (Liang-Barsky clipping)
+    t0, t1 = 0.0, 1.0
+    dx, dy = bx - ax, by - ay
+    for p, q in ((-dx, ax - x0), (dx, x1 - ax), (-dy, ay - y0), (dy, y1 - ay)):
+        if p == 0:
+            if q < 0:
+                break
+        elif p < 0:
+            t0 = max(t0, q / p)
+        else:
+            t1 = min(t1, q / p)
+    else:
+        if t0 <= t1:
+            return 0.0
+    # Apart: closest is an endpoint to the box or a box corner to the segment
+    box = lambda px, py: hypot(max(x0 - px, 0, px - x1), max(y0 - py, 0, py - y1))
+    return min(box(ax, ay), box(bx, by),
+               *(_seg_point_dist(ax, ay, bx, by, cx, cy) for cx in (x0, x1) for cy in (y0, y1)))

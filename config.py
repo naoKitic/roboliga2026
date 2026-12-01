@@ -42,10 +42,17 @@ STUCK_BACKUP_TIME = 0.8 # ... for this long (s)
 STUCK_MAX_RETRIES = 2 # stuck more often on one trip: skip the waypoint / pickup
 BLOCK_CLEARANCE = 200 # sidestep blocks that a leg passes closer than this (mm):
                       # half the robot's width + half a block + some margin
+TREE_CLEARANCE = 100 # a straight leg keeps at least this far (mm) from tree cells:
+                     # half the robot's width (73) + a little steering error.
+                     # Robot clips tree cells: raise; still too many turns: lower
 BLOCK_DETOUR_DEPTH = 3 # max nested sidesteps per leg (blocks next to blocks)
 LEG_PENALTY = 0.5 # path finding: extra cost (in cells) per waypoint, so a route
                   # only adds a stop/turn when it is at least this much shorter
 GRAPPLE_DISTANCE = 150 # distance to the block at which we rotate and grab
+GRAPPLE_WALL_REACH = 100 # how far (mm) the lowered arm reaches past the block's centre.
+                         # A block closer than this to the wall ahead is grabbed from
+                         # further back by the difference, so the arm misses the wall.
+                         # Calibrate: arm still hits the wall -> raise
 GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
 GRAPPLE_DISTANCE_TOL = 15 # grab only when the block is GRAPPLE_DISTANCE +- this
                           # away (closer: back up first, it would be under the arm)

@@ -558,6 +558,40 @@ class TestBuilderUnchanged(unittest.TestCase):
         self.assertEqual(wp.brick_points(bricks["wc"]), 0)     # cherry: not worth it
         self.assertNotIn("wc", [p[0] for p in wp._builder_pickups()])
 
+    def test_robot_in_tree_cell_still_reaches_brick_under_tree(self):
+        # Robot just took a brick from under a tree; next brick is under a tree too
+        wp = Waypoint(role="builder")
+        wp.update(game_state(bricks=[("b", "steel") + centre(1, 1)],
+                             trees=[("t1", "tree") + centre(3, 0),
+                                    ("t2", "tree") + centre(1, 1)],
+                             robot=centre(3, 0)))
+        to_block = wp.get_path()
+        self.assertEqual(coords(to_block)[0], (3, 0))
+        self.assertEqual(coords(to_block)[-1], (1, 1))
+        self.assertEqual(coords(wp.get_path())[-1][0], 6)     # then on to the base
+
+    def test_clear_path_skips_waypoints_only_when_safe(self):
+        wp = make_wp(obstacles=[(2, 1)])        # tree cell spans x 1050..1550, y 550..1050
+        # Straight along row 0, well clear of the tree cell
+        self.assertTrue(wp.clear_path(P(*centre(0, 0)), P(*centre(4, 0)), []))
+        # Through the tree cell, and grazing it closer than TREE_CLEARANCE
+        self.assertFalse(wp.clear_path(P(*centre(0, 1)), P(*centre(4, 1)), []))
+        self.assertFalse(wp.clear_path(P(300, 500), P(2300, 500), []))
+        # A block on the line (and not skipped) also stops the shortcut
+        self.assertFalse(wp.clear_path(P(*centre(0, 0)), P(*centre(4, 0)), [P(1300, 320)]))
+        self.assertTrue(wp.clear_path(P(*centre(0, 0)), P(*centre(4, 0)), [P(1300, 600)]))
+
+    def test_wall_distance_ahead_of_block(self):
+        wp = make_wp()
+        # Driving right toward a block 60 mm from the right wall (x = 3550)
+        self.assertAlmostEqual(wp.wall_distance(P(3000, 1000), P(3490, 1000)), 60)
+        # Driving away from that wall: the left wall is far
+        self.assertAlmostEqual(wp.wall_distance(P(3490, 1000), P(3000, 1000)), 2950)
+        # Diagonal toward the top-left corner: the y = 50 wall comes first
+        self.assertAlmostEqual(wp.wall_distance(P(400, 400), P(200, 200)), 150 * 2 ** 0.5)
+        # Block pushed outside the board: 0
+        self.assertEqual(wp.wall_distance(P(300, 300), P(300, 20)), 0)
+
     def test_near_obstacle_marks_waypoints_next_to_trees(self):
         wp = make_wp(obstacles=[(2, 1)])
         self.assertTrue(wp.near_obstacle(P(*centre(3, 2))))    # diagonal neighbour

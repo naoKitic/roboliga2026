@@ -480,6 +480,7 @@ try:
             targets_raw[0] = board.curr_robot
             skip = (board.next_block['id'],) if board.next_block else ()
             targets = board.detour(targets_raw, skip_ids=skip)
+            avoid = board.avoid_blocks(targets_raw, skip)
             target = targets[1]
             # Waypoints next to a tree cell: reach them precisely and turn on
             # the spot, curving early there would cut over the tree cell
@@ -603,6 +604,11 @@ try:
                              (target.y - curr.y) * (target.y - prev.y) < 0
                     reached = behind and get_distance(curr, target) <= \
                         (PASS_RADIUS_TIGHT if is_tight else PASS_RADIUS)
+                if not reached and not is_last \
+                        and board.clear_path(curr, targets[target_idx + 1], avoid):
+                    # The waypoint after this one is already in plain view: head
+                    # straight for it instead of detouring through this cell centre
+                    reached = True
                 if reached:
                     log(f"Arrived at ({target.x},{target.y})!")
                     state = State.LOAD_NEXT
@@ -699,7 +705,13 @@ try:
                     is_block_path = True
                     arrived = True
                     continue
-                speed_left, speed_right, grapple = move_to_grapple(robot_location, block_location)
+                # Block close to the wall ahead: grab from further back so the
+                # arm doesn't come down on the wall
+                to_wall = board.wall_distance(Point(robot_location['position']),
+                                              Point(block_location['position']))
+                grab_dist = GRAPPLE_DISTANCE + max(0, GRAPPLE_WALL_REACH - to_wall)
+                speed_left, speed_right, grapple = move_to_grapple(
+                    robot_location, block_location, grab_dist)
 
                 if grapple:
                     # Stop the wheels first: do_grapple blocks for a while
