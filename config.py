@@ -84,6 +84,7 @@ CELL_HEIGHT = 10
 BRICK_POINTS = 2 # points for a brick brought to the base
 STEEL_POINTS = 4 # same for a steel brick (planner used to value steel double)
 TREE_CELL_PENALTY = 1 # points lost for entering a tree cell (brick under a tree)
+CHERRY_CELL_PENALTY = 2 # same for a cherry tree cell
 
 # Game mode: "builder" (brings bricks to its base) or
 # "naturalist" (plants trees from its base onto brick cells)

@@ -547,12 +547,16 @@ class TestBuilderUnchanged(unittest.TestCase):
         wp = Waypoint(role="builder")
         wp.update(game_state(bricks=[("w", "wood") + centre(1, 1),
                                      ("s", "steel") + centre(2, 2),
-                                     ("wt", "wood") + centre(3, 3)],
-                             trees=[("t", "tree") + centre(3, 3)]))
+                                     ("wt", "wood") + centre(3, 3),
+                                     ("wc", "wood") + centre(4, 1)],
+                             trees=[("t", "tree") + centre(3, 3),
+                                    ("c", "cherry") + centre(4, 1)]))
         bricks = wp.curr["construction_material"]
         self.assertEqual(wp.brick_points(bricks["w"]), 2)
         self.assertEqual(wp.brick_points(bricks["s"]), 4)
         self.assertEqual(wp.brick_points(bricks["wt"]), 1)
+        self.assertEqual(wp.brick_points(bricks["wc"]), 0)     # cherry: not worth it
+        self.assertNotIn("wc", [p[0] for p in wp._builder_pickups()])
 
     def test_near_obstacle_marks_waypoints_next_to_trees(self):
         wp = make_wp(obstacles=[(2, 1)])

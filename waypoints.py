@@ -290,8 +290,12 @@ class Waypoint():
         the penalty for entering its cell if a tree stands there.
         """
         points = STEEL_POINTS if block["type"] == "steel" else BRICK_POINTS
-        if self._in_tree_cell(self._cell_of(block)):
-            points -= TREE_CELL_PENALTY
+        cell = self._cell_of(block)
+        if self._in_tree_cell(cell):
+            # A cherry costs 2 to enter, any other tree (or no-go cell) 1
+            cherry = any(t["type"] == "cherry" and self._cell_of(t) == cell
+                         for t in self.curr["trees"].values())
+            points -= CHERRY_CELL_PENALTY if cherry else TREE_CELL_PENALTY
         return points
 
     def _builder_pickups(self):
