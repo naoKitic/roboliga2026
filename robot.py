@@ -122,12 +122,25 @@ def get_distance(p1: Point, p2: Point) -> float:
     """
     return math.sqrt((p2.x-p1.x)**2 + (p2.y-p1.y)**2)
     
+# Per-trip time breakdown (seconds per phase), printed after every trip so we
+# can see where the time goes: driving states, server waits, arm, backing up
+trip_times = {}
+BLOCKING = ('arm', 'backup', 'unstick')     # timed inside a tick, not part of the state
+
+def add_time(phase, seconds):
+    trip_times[phase] = trip_times.get(phase, 0.0) + seconds
+
+def blocked_time():
+    return sum(trip_times.get(k, 0.0) for k in BLOCKING)
+
 def move_grapple(medium_motor, position, timeout=GRAPPLE_RESET_TIMEOUT):
     # Absolute target (encoder zeroed once at startup with the arm raised), so a
     # stalled move never shifts where "up"/"down" are. brake=True -> hold, so the
     # arm keeps pressing down on the block while driving.
+    start = time()
     medium_motor.on_to_position(speed=GRAPPLE_SPEED, position=position, brake=True, block=False)
     medium_motor.wait_until_not_moving(timeout=timeout * 1000)
+    add_time('arm', time() - start)
 
 def reset_grapple(medium_motor):
     move_grapple(medium_motor, GRAPPLE_UP)
@@ -157,13 +170,16 @@ creep = []      # move_to_grapple: (time, distance) while creeping toward the bl
 # move_to_grapple: failed settle checks in the current grab attempt
 grab_track = {'last': 0, 'tries': 0}
 
-def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DISTANCE):
+def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DISTANCE,
+                    dist_tol=GRAPPLE_DISTANCE_TOL, lat_tol=GRAPPLE_LATERAL_TOL, settle_time=GRAPPLE_SETTLE_TIME):
     """
     Line up so the block is grapple_distance (+- GRAPPLE_DISTANCE_TOL) away and
     at most GRAPPLE_LATERAL_TOL off the grapple's centre line. Once lined up,
     stand still for GRAPPLE_SETTLE_TIME and grab only if the average of the
     readings taken meanwhile still holds: the server's position lags (readings
     taken while moving are out of date) and is noisy (one reading can be off).
+    dist_tol / lat_tol / settle_time: placing a tree only needs it to land in
+    its 500 mm cell, so PLACE passes a loose window and no standing still.
     Returns (speed_left, speed_right, grapple).
     """
     robot_point = Point(robot_location['position'])
@@ -183,17 +199,19 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
 
     if settle and now - settle[-1][0] > 0.5:
         del settle[:]   # left over from an earlier, interrupted grab attempt
-    in_range = abs(error) <= GRAPPLE_DISTANCE_TOL
-    if settle or (in_range and abs(lateral) <= GRAPPLE_LATERAL_TOL):
+    in_range = abs(error) <= dist_tol
+    if in_range and abs(lateral) <= lat_tol and settle_time <= 0:
+        return 0, 0, True       # no settle wanted (placing): lined up is enough
+    if settle or (in_range and abs(lateral) <= lat_tol):
         # Lined up (or checking it): stand still and collect readings
         del creep[:]
         settle.append((time(), error, lateral))
-        if settle[-1][0] - settle[0][0] < GRAPPLE_SETTLE_TIME:
+        if settle[-1][0] - settle[0][0] < settle_time:
             return 0, 0, False
         error = sum(r[1] for r in settle) / len(settle)
         lateral = sum(r[2] for r in settle) / len(settle)
         del settle[:]
-        if abs(error) <= GRAPPLE_DISTANCE_TOL and abs(lateral) <= GRAPPLE_LATERAL_TOL:
+        if abs(error) <= dist_tol and abs(lateral) <= lat_tol:
             return 0, 0, True
         # Just missed again: the readings are noisier than the tight window.
         # After a few tries settle for the loose window instead of looping.
@@ -204,10 +222,10 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
             log("Grab: close enough after %d tries" % grab_track['tries'])
             return 0, 0, True
         # Not lined up after all: correct using the averaged reading
-        in_range = abs(error) <= GRAPPLE_DISTANCE_TOL
+        in_range = abs(error) <= dist_tol
         angle = math.degrees(math.asin(max(-1, min(1, lateral / max(distance, 1)))))
 
-    if error < -GRAPPLE_DISTANCE_TOL:
+    if error < -dist_tol:
         # Overshot: back straight up (the angle is unreliable this close)
         del creep[:]
         back = max(error * GRAPPLE_APPROACH_KP, -GRAPPLE_APPROACH_SPEED)
@@ -233,7 +251,7 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
         creep.pop(0)
     if now - creep[0][0] >= GRAPPLE_PUSH_TIME and creep[0][1] - distance < GRAPPLE_PUSH_PROGRESS:
         del creep[:]
-        if abs(lateral) <= GRAPPLE_LATERAL_TOL:
+        if abs(lateral) <= max(lat_tol, GRAPPLE_LATERAL_TOL):
             # Seen often? The real touching distance is above GRAPPLE_DISTANCE + TOL
             log("Block touches the grapple at %d mm, grabbing" % distance)
             return 0, 0, True
@@ -276,6 +294,7 @@ def unstick(history):
     left_motor.run_forever(speed_sp=speed)
     right_motor.run_forever(speed_sp=speed)
     sleep(STUCK_BACKUP_TIME)
+    add_time('unstick', STUCK_BACKUP_TIME)
     stop_motors()
     history.clear()
 
@@ -356,6 +375,7 @@ def release():
     left_motor.run_forever(speed_sp=-RELEASE_BACKUP_SPEED)
     right_motor.run_forever(speed_sp=-RELEASE_BACKUP_SPEED)
     sleep(RELEASE_BACKUP_TIME)
+    add_time('backup', RELEASE_BACKUP_TIME)
     stop_motors()
 
 def abort_trip(reason):
@@ -455,8 +475,10 @@ try:
         history = deque()
         stuck_count = 0
          
+        trip_times.clear()
         plan_start = time()
         targets = board.get_path()
+        add_time('plan', time() - plan_start)
         log("Planned in %.2f s" % (time() - plan_start))
         target = None
 
@@ -516,11 +538,19 @@ try:
         right_motor.run_forever(speed_sp=speed_right)
 
         # Go to final target
+        trip_start = time()
+        tick_prev = None
         while not arrived:
 
             tick_start = time()
+            if tick_prev is not None:
+                # Last tick's time goes to the state it ran in (minus arm/backup)
+                add_time(str(tick_prev_state), tick_start - tick_prev - (blocked_time() - blocked_prev))
+            tick_prev, tick_prev_state, blocked_prev = tick_start, state, blocked_time()
+            carry_info = ""
             game_state = request_state(conn)
             server_time = time() - tick_start
+            add_time('server', server_time)
 
             check_game_on(game_state)
             game_state = check_game_pause(game_state)
@@ -582,10 +612,9 @@ try:
                         lost_since = lost_since or time()
                     else:
                         lost_since = None
-                    if DEBUG_PRINTS:
-                        log(f"Carried item {board.next_block['id']} at {round(item_dist)} mm")
-                elif DEBUG_PRINTS:
-                    log(f"Carried item {board.next_block['id']} not seen")
+                    carry_info = f"carried {round(item_dist)} mm"
+                else:
+                    carry_info = "carried not seen"
                 if lost_since is not None and time() - lost_since >= CARRY_LOST_TIME:
                     abort_trip("Not carrying anything")
                     is_block_path = True
@@ -754,7 +783,9 @@ try:
                 # i.e. near the centre of the target cell
                 robot_location = game_state['robots'][ROBOT_ID]
                 cell_centre = {'position': {'x': target.x, 'y': target.y}}
-                speed_left, speed_right, drop = move_to_grapple(robot_location, cell_centre)
+                speed_left, speed_right, drop = move_to_grapple(
+                    robot_location, cell_centre, dist_tol=PLACE_DISTANCE_TOL,
+                    lat_tol=PLACE_LATERAL_TOL, settle_time=0)
 
                 if drop:
                     release()
@@ -812,8 +843,17 @@ try:
                 angle_to_target = get_angle(curr, robot_dir, target)
                 log(f"{state} {speed_left}, {speed_right} ({round(curr.x)}, {round(curr.y)}) "
                     f"theta: {round(robot_dir)} angle: {round(angle_to_target)} "
-                    f"tick {round((time() - tick_start) * 1000)} ms, server {round(server_time * 1000)} ms")
+                    f"tick {round((time() - tick_start) * 1000)} ms, server {round(server_time * 1000)} ms "
+                    f"{carry_info}")
             sleep(LOOP_SLEEP)
+
+        if tick_prev is not None:
+            add_time(str(tick_prev_state), time() - tick_prev - (blocked_time() - blocked_prev))
+        # One line per trip, always printed (cheap): where did the time go?
+        # 'server' overlaps the state times (it's the wait inside each tick).
+        print("Trip %.1f s: " % (time() - trip_start + trip_times.get('plan', 0)) +
+              ", ".join("%s %.1f" % kv for kv in
+                        sorted(trip_times.items(), key=lambda kv: -kv[1]) if kv[1] >= 0.05))
                 
         left_motor.stop(stop_action="brake")
         right_motor.stop(stop_action="brake")

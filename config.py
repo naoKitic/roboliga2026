@@ -14,7 +14,7 @@ TOLERANCE_MID = 260 # Same for intermediate waypoints: switching to the next leg
 TOLERANCE_TIGHT = 150 # intermediate waypoint next to a tree cell: get this close
                       # (x and y), then rotate in place - no corner cutting
 PASS_RADIUS_TIGHT = 200 # ... and only count it as passed when this close
-TIGHT_ANGLE_TURN_ENTER = 45 # ... rotate in place there only for a corner sharper than
+TIGHT_ANGLE_TURN_ENTER = 60 # ... rotate in place there only for a corner sharper than
                             # this (deg); a gentler curve doesn't reach the tree cell
 PASS_RADIUS = 450 # An intermediate waypoint that is already behind the robot
                   # and closer than this counts as reached (no spinning back)
@@ -32,8 +32,8 @@ TURN_RATE = 0.6 # robot rotation (deg/s) per unit of wheel speed when turning in
 TURN_SPEED_MIN = 150 # min wheel speed while rotating in place (avoids crawling)
 FWD_TURN_MAX = 500 # max steering correction while driving forward
 CARRY_ANGLE_TURN_ENTER = 30 # carrying a block: turn in place above this heading
-CARRY_ANGLE_TURN_EXIT = 10  # error, until below this, then drive straight & fast
-CARRY_TURN_SPEED_MAX = 250  # carrying: max wheel speed turning in place (block grip)
+CARRY_ANGLE_TURN_EXIT = 20  # error, until below this, then drive straight & fast
+CARRY_TURN_SPEED_MAX = 400  # carrying: max wheel speed turning in place (block grip)
 CARRY_FWD_TURN_MAX = 200    # carrying: max steering correction while driving
 FWD_MIN_SCALE = 0.25 # forward speed is scaled by cos(angle error), but never
                      # below this fraction, so the robot arcs instead of stopping
@@ -61,31 +61,33 @@ GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
 GRAPPLE_DISTANCE_TOL = 15 # grab only when the block is GRAPPLE_DISTANCE +- this
                           # away (closer: back up first, it would be under the arm)
 GRAPPLE_LATERAL_TOL = 10 # ... and at most this far (mm) off the grapple's centre line
-GRAPPLE_SETTLE_TIME = 0.3 # ... still true after standing still this long (s): the
+GRAPPLE_SETTLE_TIME = 0.15 # ... still true after standing still this long (s): the
                           # server position lags, readings while moving are stale
-GRAPPLE_MAX_TRIES = 3 # after this many settle checks that just miss, grab anyway
+GRAPPLE_MAX_TRIES = 1 # after this many settle checks that just miss, grab anyway
                       # if within the loose window below (noise > the tight window)
 GRAPPLE_DISTANCE_TOL_LOOSE = 40 # loose window: distance error (mm) ...
 GRAPPLE_LATERAL_TOL_LOOSE = 30  # ... and sideways offset (mm)
+PLACE_DISTANCE_TOL = 80 # naturalist dropping a tree: the cell is 500 mm wide, so
+PLACE_LATERAL_TOL = 80  # +- this (mm) is plenty - drop at once, no settle/retries
 GRAPPLE_ANGLE_OFFSET = 0 # deg; if grabs always miss to one side, the grapple or the
                          # camera marker is off-centre: + aims more left, - more right
 GRAPPLE_PUSH_TIME = 1.0 # creeping toward the block for this long (s) ...
 GRAPPLE_PUSH_PROGRESS = 15 # ... while getting less than this much (mm) closer = it's
                            # touching the grapple (pushed along / pinned): grab now
 GRAB_TIMEOUT = 15 # give up on a block after this long (s) in the grab approach
-GRAPPLE_START_DISTANCE = 600 # on the last leg, switch to the grab approach once
+GRAPPLE_START_DISTANCE = 400 # on the last leg, switch to the grab approach once
                              # the block is this close
-GRAPPLE_APPROACH_KP = 3 # grab approach: wheel speed per mm of distance error
+GRAPPLE_APPROACH_KP = 5 # grab approach: wheel speed per mm of distance error
 GRAPPLE_APPROACH_SPEED = 600 # max wheel speed while lining up with the block
-GRAPPLE_SPEED_MIN = 80 # min wheel speed while lining up (so the wheels don't stall)
+GRAPPLE_SPEED_MIN = 120 # min wheel speed while lining up (so the wheels don't stall)
 CARRY_LOST_DISTANCE = 450 # carried item further than this from the robot ...
 CARRY_LOST_TIME = 0.4 # ... for this long (s) = grab missed / dropped
 GRAPPLE_UP = 0 # arm encoder position when raised (zeroed at startup)
 
 GRAPPLE_DOWN = -140 # arm encoder position when fully down on the block
 GRAPPLE_SPEED = 80 # arm speed in %
-RELEASE_BACKUP_SPEED = 300 # after dropping a block/tree, back away at this wheel speed
-RELEASE_BACKUP_TIME = 0.6 # ... for this long (s), so the next trip doesn't push it
+RELEASE_BACKUP_SPEED = 600 # after dropping a block/tree, back away at this wheel speed
+RELEASE_BACKUP_TIME = 0.3 # ... for this long (s), so the next trip doesn't push it
 
 # Game board parameters
 NUM_CELLS_WIDTH = 7
@@ -143,7 +145,7 @@ SERVER_URL = "192.168.1.137:8088/game/"
 GAME_ID = "66fc"
 
 # For testing using odometry, will not be used in the actual setting 
-DEBUG_PRINTS = True # status prints (every tick too); set False for matches,
+DEBUG_PRINTS = False # status prints (every tick too); set False for matches,
                     # printing on the EV3 console is slow
 DEBUG_TICK_INTERVAL = 0.5 # per-tick status line at most this often (s)
 REQUEST_STOP_AFTER = 0.3 # server unreachable this long (s): stop the motors
