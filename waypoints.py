@@ -235,8 +235,9 @@ class Waypoint():
                 moves = [(tree_id, "trees", cell, 1) for tree_id, cell in self.misplaced_trees()]
                 self._plan(start_p, moves, self.brick_targets())
             if self.curr_path is None:
-                # Every brick cell is planted (or unreachable): wall in the builder
-                self._plan(start_p, pickups, self.fallback_targets())
+                # Every brick cell is planted (or unreachable): plant close to
+                # our own base, never cutting off any part of the board
+                self._plan(start_p, pickups, self.fallback_targets(), keep_all_open=True)
         else:
             self._plan(start_p, self._builder_pickups(), [(cell, 0) for cell in self.base])
 
@@ -346,8 +347,9 @@ class Waypoint():
     def fallback_targets(self):
         """
         (cell, rank) for every empty cell outside both bases. Rank is the
-        distance in cells to the builder base, so the cells around it get
-        planted first and the base ends up walled in.
+        distance in cells to our own (naturalist) base, so the closest cells
+        get planted first - short trips. _plan keeps the board open, so the
+        base never gets walled in by its own trees.
         """
         targets = []
         for y in range(NUM_CELLS_HEIGHT):
@@ -356,7 +358,7 @@ class Waypoint():
                 if self.board[y][x] != 0 or cell in self.forbidden \
                         or (x, y) in self.planted:
                     continue
-                rank = min(abs(x - b.x) + abs(y - b.y) for b in self.builder_base)
+                rank = min(abs(x - b.x) + abs(y - b.y) for b in self.naturalist_base)
                 targets.append((cell, rank))
         return targets
 
@@ -377,8 +379,8 @@ class Waypoint():
     def _protected_cells(self):
         """
         Cells the naturalist still needs to reach: brick cells without a tree.
-        Cutting off an empty cell does no harm - one next to the builder base
-        just becomes part of the walled-in pocket around it.
+        Cutting off an empty cell is fine while planting on bricks
+        (fallback planting keeps every cell reachable, see _plan).
         """
         return {(c.x, c.y) for c, _ in self.brick_targets()}
 
@@ -395,7 +397,7 @@ class Waypoint():
         finally:
             self.board[drop.y][drop.x] = old
 
-    def _plan(self, start_p, pickups, dropoffs):
+    def _plan(self, start_p, pickups, dropoffs, keep_all_open=False):
         """
         Pick the pickup + drop-off with the lowest (rank, distance), where
         distance = robot -> pickup + pickup -> drop-off (times the pickup's factor).
@@ -403,7 +405,10 @@ class Waypoint():
         best_score = None
         best = None
         if self.role == "naturalist":
-            needed = self._protected_cells() & self._reachable_from_supply()
+            # keep_all_open: no tree may cut off any cell (fallback planting
+            # next to our base would otherwise wall in the supply and us)
+            reachable = self._reachable_from_supply()
+            needed = reachable if keep_all_open else self._protected_cells() & reachable
             dropoffs = [(c, r) for c, r in dropoffs if self._keeps_board_open(c, needed)]
 
         # We may stand in a tree cell (just took a brick from under a tree):
