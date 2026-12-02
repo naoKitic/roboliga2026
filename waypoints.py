@@ -395,6 +395,28 @@ class Waypoint():
                 trees.append((tree_id, cell))
         return trees
 
+    def plan_attack_pickup(self, start):
+        """
+        Naturalist attack: route to a tree that guards no brick (cherry first,
+        then the shortest route) to ram the enemy with. Sets curr_path and
+        next_block like find_next, with no drop-off. False if there is none.
+        """
+        best = None
+        for tree_id, cell in self.misplaced_trees():
+            back = self.routes(cell)    # the tree's cell is an obstacle: search from it
+            path = self.path_to(back, start)
+            if not path:
+                continue
+            score = (self.curr["trees"][tree_id]["type"] != "cherry", back[start][0])
+            if best is None or score < best[0]:
+                best = (score, tree_id, cell, path[::-1])
+        if best is None:
+            return False
+        _, tree_id, cell, path = best
+        self.curr_path, self.next_path, self.next_target = path, None, None
+        self.next_block = {'id': tree_id, 'key': 'trees', 'location': cell}
+        return True
+
     def has_work(self):
         """Naturalist: anything to plant or move? Cheap, no path search."""
         if self.supply:

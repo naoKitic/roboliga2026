@@ -507,14 +507,23 @@ def enemy_ahead(game_state, curr, robot_dir):
 
 def attack_enemy():
     """
-    Naturalist with nothing left to plant or move: grab the enemy robot and
-    keep pushing into it. Returns once there is planting/moving work again.
+    Naturalist with nothing left to plant or move: ram the enemy robot while
+    holding a tree that guards no brick (cherry preferred). Not holding one
+    yet: plan the trip to it and return - the main loop drives there and grabs
+    it, then calls us again. No such tree: grab the enemy with the arm and push.
+    Returns once there is planting/moving work again, a tree pickup is
+    planned, or the held tree is lost.
     """
+    holding = board.carrying_id is not None
+    if not holding and board.plan_attack_pickup(board.start_cell()):
+        log("Attack: fetching tree %s to ram with" % board.next_block['id'])
+        return
     grabbed = False
+    lost_since = None
     next_check = time() + ATTACK_RECHECK_TIME
     PID_frwd_base.reset()
     PID_frwd_turn.reset()
-    log("Nothing to plant, attacking")
+    log("Nothing to plant, attacking" + (" with tree %s" % board.carrying_id if holding else ""))
     try:
         while True:
             game_state = request_state(conn)
@@ -529,36 +538,58 @@ def attack_enemy():
                 next_check = time() + ATTACK_RECHECK_TIME
                 if board.has_work():
                     log("Work to do again, stop attacking")
+                    if holding:
+                        release()
+                        board.carrying_id = None
                     return
 
             me = game_state['robots'][ROBOT_ID]
+            me_p = Point(me['position'])
+            if holding:
+                # Tree stays far from us for a while: it fell out - fetch another
+                item = target_item(game_state)
+                if item is not None and get_distance(me_p, Point(item['position'])) > CARRY_LOST_DISTANCE:
+                    lost_since = lost_since or time()
+                    if time() - lost_since >= CARRY_LOST_TIME:
+                        log("Attack: lost the tree")
+                        reset_grapple(medium_motor)
+                        board.carrying_id = None
+                        return
+                elif item is not None:
+                    lost_since = None
+
             enemy = find_enemy(game_state)
             if enemy is None:
                 stop_motors()
                 sleep(0.5)
                 continue
-            me_p, enemy_p = Point(me['position']), Point(enemy['position'])
+            enemy_p = Point(enemy['position'])
             distance = get_distance(me_p, enemy_p)
+            angle = get_angle(me_p, me['dir'], enemy_p)
 
-            if grabbed and distance > ATTACK_LOST_DISTANCE:
-                log("Enemy got away")
-                stop_motors()
-                reset_grapple(medium_motor)
-                grabbed = False
-                PID_frwd_turn.reset()
-
-            if grabbed:
-                # Shove at full speed, steering after it
-                speed_left, speed_right = forward_speeds(distance, get_angle(me_p, me['dir'], enemy_p))
+            if holding:
+                # Run into it with the tree in front, steering gently so it stays in
+                speed_left, speed_right = forward_speeds(distance, angle, CARRY_FWD_TURN_MAX)
             else:
-                speed_left, speed_right, grab = move_to_grapple(me, enemy, ATTACK_GRAPPLE_DISTANCE)
-                if grab:
+                if grabbed and distance > ATTACK_LOST_DISTANCE:
+                    log("Enemy got away")
                     stop_motors()
-                    do_grapple(medium_motor)
-                    grabbed = True
-                    PID_frwd_base.reset()
+                    reset_grapple(medium_motor)
+                    grabbed = False
                     PID_frwd_turn.reset()
-                    continue
+
+                if grabbed:
+                    # Shove at full speed, steering after it
+                    speed_left, speed_right = forward_speeds(distance, angle)
+                else:
+                    speed_left, speed_right, grab = move_to_grapple(me, enemy, ATTACK_GRAPPLE_DISTANCE)
+                    if grab:
+                        stop_motors()
+                        do_grapple(medium_motor)
+                        grabbed = True
+                        PID_frwd_base.reset()
+                        PID_frwd_turn.reset()
+                        continue
 
             left_motor.run_forever(speed_sp=round(min(max(speed_left, -SPEED_MAX), SPEED_MAX)))
             right_motor.run_forever(speed_sp=round(min(max(speed_right, -SPEED_MAX), SPEED_MAX)))
@@ -567,6 +598,58 @@ def attack_enemy():
         stop_motors()
         if grabbed:
             reset_grapple(medium_motor)
+
+def go_home():
+    """
+    Builder with no brick to fetch: drive the shortest route to the nearest
+    base cell and stop there. Returns early once a brick to fetch shows up.
+    """
+    start = board.start_cell()
+    if start in board.base:
+        return
+    routes = board.routes(start)
+    paths = [board.path_to(routes, b) for b in board.base]
+    paths = [p for p in paths if p]
+    if not paths:
+        return      # no route home right now: wait where we are
+    path = min(paths, key=lambda p: routes[p[-1]][0])
+    log("Nothing to fetch, driving home")
+    PID_frwd_base.reset()
+    PID_frwd_turn.reset()
+    PID_turn.reset()
+    try:
+        for i, cell in enumerate(path[1:], 1):
+            goal = board.map_to_coord(cell)
+            tol = TOLERANCE if i == len(path) - 1 else TOLERANCE_MID
+            while True:
+                game_state = request_state(conn)
+                check_game_on(game_state)
+                game_state = check_game_pause(game_state)
+                check_game_time(game_state)
+                game_state = check_robot(game_state)
+                check_button()
+                board.update(game_state)
+                if board._builder_pickups():
+                    log("Brick to fetch, stop driving home")
+                    return
+                me = game_state['robots'][ROBOT_ID]
+                curr = Point(me['position'])
+                if abs(curr.x - goal.x) <= tol and abs(curr.y - goal.y) <= tol:
+                    break
+                angle = get_angle(curr, me['dir'], goal)
+                if abs(angle) > ANGLE_TURN_ENTER:
+                    # Facing away: rotate in place instead of a wide arc
+                    turn = PID_turn.update(measurement=angle)
+                    turn = limit_turn(math.copysign(max(abs(turn), TURN_SPEED_MIN), turn), angle)
+                    speed_left, speed_right = -turn, turn
+                else:
+                    speed_left, speed_right = forward_speeds(get_distance(curr, goal), angle)
+                left_motor.run_forever(speed_sp=round(min(max(speed_left, -SPEED_MAX), SPEED_MAX)))
+                right_motor.run_forever(speed_sp=round(min(max(speed_right, -SPEED_MAX), SPEED_MAX)))
+                sleep(LOOP_SLEEP)
+        log("Home, waiting for a brick")
+    finally:
+        stop_motors()
 
 def release():
     """Open the grapple, then back away so the next trip doesn't drive through what we dropped."""
@@ -694,8 +777,11 @@ try:
             if ATTACK_ENABLED and ROLE == "naturalist" and not board.has_work():
                 # All trees placed and none to move: go push the enemy around
                 attack_enemy()
+                is_block_path = True    # next trip: fetch the planned tree / plan anew
                 continue
             # Nothing to do (or no route to it right now): stand still, look again
+            if ROLE == "builder":
+                go_home()   # builder waits for new bricks in its base
             stop_motors()
             log("No path, waiting...")
             sleep(1)
