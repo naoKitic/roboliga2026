@@ -313,7 +313,7 @@ def encoder_move(left_deg, right_deg, speed=GRAPPLE_DRIVE_SPEED):
     """
     start = time()
     for motor, deg in ((left_motor, left_deg), (right_motor, right_deg)):
-        if abs(deg) >= 1:
+        if abs(deg) >= 0.5:     # round up a tiny correction instead of skipping it
             motor.ramp_up_sp = motor.ramp_down_sp = GRAPPLE_RAMP_MS
             motor.run_to_rel_pos(position_sp=round(deg), speed_sp=speed, stop_action="brake")
     deadline = start + 0.3 + GRAPPLE_RAMP_MS / 1000.0 + 2.0 * max(abs(left_deg), abs(right_deg)) / speed
@@ -368,6 +368,13 @@ def grab_step(robot_location, block_location, grab_dist):
     avg = lambda i: sum(r[i] for r in grab['readings']) / n
     distance, angle = avg(0), avg(1)
     pose = (Point({'x': avg(2), 'y': avg(3)}), avg(4))
+    near_tol = abs(distance - grab_dist) <= GRAPPLE_DISTANCE_TOL_LOOSE and \
+        abs(distance * math.sin(math.radians(angle))) <= GRAPPLE_LATERAL_TOL_LOOSE
+    if near_tol and n < GRAPPLE_FINAL_READINGS:
+        # About to decide to grab (or to make a last small correction): one
+        # reading is ~5-7 mm off sideways, so average more before trusting it
+        grab['window'] += GRAPPLE_MEASURE_TIME
+        return False
     error = distance - grab_dist
     lateral = distance * math.sin(math.radians(angle))
     if grab.get('asked') and grab['asked'][1] > 0:
@@ -404,8 +411,9 @@ def grab_step(robot_location, block_location, grab_dist):
     # cost GRAPPLE_LAG + GRAPPLE_MEASURE_TIME (or more) of standing still
     need_turn = abs(lateral) > GRAPPLE_LATERAL_TOL
     need_drive = abs(error) > GRAPPLE_DISTANCE_TOL
-    if abs(lateral) <= GRAPPLE_TRUST_LATERAL and abs(error) <= GRAPPLE_TRUST_DISTANCE \
-            and (grab_trust['turn'] or not need_turn) and (grab_trust['drive'] or not need_drive):
+    # Only for a straight drive: small turns are the least precise move (whole
+    # motor degrees, gear play x GEAR_RATIO), so after a turn always look again
+    if not need_turn and abs(error) <= GRAPPLE_TRUST_DISTANCE and grab_trust['drive']:
         correct(angle, error, lateral, pose)
         print("Grab: trusted final move, grabbing")
         return True

@@ -66,13 +66,13 @@ GRAPPLE_WALL_REACH = 100 # how far (mm) the lowered arm reaches past the block's
 GRAPPLE_RESET_TIMEOUT = 5 # seconds before reset_grapple gives up
 GRAPPLE_DISTANCE_TOL = 15 # grab only when the block is GRAPPLE_DISTANCE +- this
                           # away (closer: back up first, it would be under the arm)
-GRAPPLE_LATERAL_TOL = 10 # ... and at most this far (mm) off the grapple's centre line
+GRAPPLE_LATERAL_TOL = 8 # ... and at most this far (mm) off the grapple's centre line
 GRAPPLE_SETTLE_TIME = 0.15 # ... still true after standing still this long (s): the
                           # server position lags, readings while moving are stale
 GRAPPLE_MAX_TRIES = 1 # after this many settle checks that just miss, grab anyway
                       # if within the loose window below (noise > the tight window)
 GRAPPLE_DISTANCE_TOL_LOOSE = 25 # loose window: distance error (mm) ...
-GRAPPLE_LATERAL_TOL_LOOSE = 15  # ... and sideways offset (mm)
+GRAPPLE_LATERAL_TOL_LOOSE = 10  # ... and sideways offset (mm)
 PLACE_EDGE_MARGIN = 100 # naturalist: drop the tree at least this far (mm) inside the cell
 PLACE_BRICK_CLEARANCE = 200 # ... and this far from the bricks in it (not on / against them)
 SUPPLY_TRACK_DIST = 80 # naturalist at the supply: keep following the chosen tree if it
@@ -85,7 +85,10 @@ PLACE_LATERAL_TOL = 80  # +- this (mm) is plenty - drop at once, no settle/retri
 # Grab: measure standing still, then one exact encoder move, repeat
 GRAPPLE_LAG = 0.15 # after stopping, wait this long (s) for the server to catch up ...
 GRAPPLE_MEASURE_TIME = 0.1 # ... then average the readings over this long (s)
-GRAPPLE_MAX_ROUNDS = 4 # measure+move rounds; then grab if within the loose window, else give up
+GRAPPLE_MAX_ROUNDS = 6 # measure+move rounds; then grab if within the loose window, else give up
+GRAPPLE_FINAL_READINGS = 5 # deciding to grab (or the last small correction) needs at least
+                           # this many readings averaged: one is ~5-7 mm off sideways.
+                           # Still grabs off-centre: raise; waits too long: lower
 GRAPPLE_EXTRA_MEASURES = 2 # inside the loose window: average this many extra windows
                            # (noise) before grabbing, instead of moving again
 GRAPPLE_STALE_TIMEOUT = 0.6 # after a move, skip readings still showing the old pose
