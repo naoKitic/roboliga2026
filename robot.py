@@ -161,6 +161,11 @@ def forward_speeds(distance, angle, turn_max=FWD_TURN_MAX):
     turn = limit_turn(min(max(turn, -turn_max), turn_max), angle)
 
     forward = -base * max(FWD_MIN_SCALE, math.cos(math.radians(min(abs(angle), 90))))
+    # Geared up: full speed only when lined up; curving, fall back to the pre-gear
+    # speed so the arc is as tight as before instead of GEAR_RATIO times wider
+    aligned = max(0, 1 - abs(angle) / FULL_SPEED_ANGLE)
+    slow = SPEED_BASE_MAX / GEAR_RATIO
+    forward = min(forward, slow + (SPEED_BASE_MAX - slow) * aligned)
     forward = min(forward, SPEED_MAX - abs(turn))
     return forward - turn, forward + turn
 

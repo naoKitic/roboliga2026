@@ -38,6 +38,9 @@ CARRY_ANGLE_TURN_ENTER = 30 # carrying a block: turn in place above this heading
 CARRY_ANGLE_TURN_EXIT = 10  # error, until below this, then drive straight & fast
 CARRY_TURN_SPEED_MAX = 250 / GEAR_RATIO  # carrying: max wheel speed turning in place (block grip)
 CARRY_FWD_TURN_MAX = 200 / GEAR_RATIO    # carrying: max steering correction while driving
+FULL_SPEED_ANGLE = 15 # forward: full geared speed only at 0 deg heading error, easing
+                      # down to SPEED_BASE_MAX / GEAR_RATIO at this error (deg).
+                      # Still swerves wide: lower; too slow on straights: raise
 FWD_MIN_SCALE = 0.25 # forward speed is scaled by cos(angle error), but never
                      # below this fraction, so the robot arcs instead of stopping
 STUCK_TIME = 1.5 # stuck check looks at the last this many seconds:
