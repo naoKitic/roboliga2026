@@ -431,9 +431,10 @@ class Waypoint():
         return pickups
 
     def _naturalist_pickups(self):
-        """Trees from the supply: cherries first, one tree per cell is enough."""
-        cherries = [t for t in self.supply.values() if t["type"] == "cherry"]
-        trees = cherries if cherries else list(self.supply.values())
+        """Trees from the supply, any type: per cell the one nearest the robot."""
+        r = self.curr_robot
+        trees = sorted(self.supply.values(), key=lambda t: hypot(
+            t["position"]["x"] - r.x, t["position"]["y"] - r.y))
         pickups = []
         seen = set()
         for tree in trees:

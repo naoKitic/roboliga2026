@@ -330,11 +330,12 @@ class TestNaturalist(unittest.TestCase):
         self.assertEqual(wp.board[1][0], 0)
         self.assertEqual(set(wp.supply), {"a", "b"})
 
-    def test_cherry_before_normal_tree(self):
-        wp = self.plan(bricks=[("b1", "wood", 3, 1)],
+    def test_closest_tree_not_cherry_first(self):
+        # Cherry in the far supply cell: take the normal tree next to us
+        wp = self.plan(bricks=[("b1", "wood", 3, 0)], robot=(1, 0),
                        trees=self.supply(("normal", "tree")) +
                              self.supply(("cherry", "cherry"), cell=(0, 2)))
-        self.assertEqual(wp.next_block["id"], "cherry")
+        self.assertEqual(wp.next_block["id"], "normal")
         self.assertEqual(wp.next_block["key"], "trees")
 
     def test_picks_closest_brick_cell(self):
