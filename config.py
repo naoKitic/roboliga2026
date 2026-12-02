@@ -81,6 +81,9 @@ GRAPPLE_EXTRA_MEASURES = 2 # inside the loose window: average this many extra wi
 GRAPPLE_STALE_TIMEOUT = 0.6 # after a move, skip readings still showing the old pose
                             # (server lag > GRAPPLE_LAG) for at most this long (s)
 GRAPPLE_STALE_DEG_MM = 5 # comparing poses: 1 deg of heading counts as this many mm
+GRAIN_MIN = {'turn': 4, 'drive': 25} # learn the move scale only from moves at least
+                                     # this big (deg / mm): smaller ones are mostly noise
+GRAIN_DRIVE_MAX_ANGLE = 10 # ... and the drive scale only when we ended up facing the block
 GRAPPLE_MOVE_SPEED = 300 # motor deg/s for the encoder moves while lining up
 MM_PER_MOTOR_DEG = 3.14159 * 56 / 360 * GEAR_RATIO # mm driven per motor degree (56 mm
                  # wheels). Calibrate: grabs always short -> raise, always too far -> lower

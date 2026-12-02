@@ -266,6 +266,22 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
 # Steering on the camera while moving was slow and imprecise: its positions
 # lag, so every correction was based on where we had been.
 grab = {'phase': None}
+# Learned on the robot: how much bigger to make the encoder moves than
+# TURN_RATE / MM_PER_MOTOR_DEG say (1 = the config is right). Kept for the
+# whole run, so later grabs need fewer rounds.
+grab_gain = {'turn': 1.0, 'drive': 1.0}
+
+def learn_gain(kind, asked, still_left):
+    """
+    After a move: we asked for `asked` (deg or mm) and `still_left` of it is
+    still to go, so the robot did asked - still_left. Scale future moves.
+    """
+    done = asked - still_left
+    if abs(asked) < GRAIN_MIN[kind] or done * asked <= 0:
+        return      # too small to judge, or noise / went the wrong way
+    ratio = asked / done
+    # Geometric mean of old and new: converges fast but one bad reading can't ruin it
+    grab_gain[kind] = min(max(math.sqrt(grab_gain[kind] * grab_gain[kind] * ratio), 0.3), 4.0)
 
 def encoder_move(left_deg, right_deg, speed=GRAPPLE_MOVE_SPEED):
     """Turn the wheels by exact motor degrees (encoders), wait until done."""
@@ -295,13 +311,15 @@ def grab_step(robot_location, block_location, grab_dist):
     """
     now = time()
     if grab['phase'] is None:
-        grab.update(phase='measure', since=now, readings=[], rounds=0, extra=0, last_lateral=None,
-                    window=GRAPPLE_MEASURE_TIME, before=None, expect=None)
+        grab.update(phase='measure', since=now, readings=[], rounds=0, extra=0, last_lateral=None, asked=None,
+                    window=GRAPPLE_MEASURE_TIME, before=None, expect=None, moved_at=0)
     if now - grab['since'] < GRAPPLE_LAG:
         return False
     robot_point = Point(robot_location['position'])
     robot_dir = robot_location['dir']
-    if grab['expect'] and now - grab['since'] < GRAPPLE_STALE_TIMEOUT:
+    # (timed from the end of the move: restarting the measuring window below
+    # must not extend it, or a move that fell short would stall us forever)
+    if grab['expect'] and now - grab['moved_at'] < GRAPPLE_STALE_TIMEOUT:
         # Still the pose from before the move? Then it's stale: wait
         pose_gap = lambda p: get_distance(robot_point, p[0]) + \
             GRAPPLE_STALE_DEG_MM * abs((robot_dir - p[1] + 180) % 360 - 180)
@@ -322,8 +340,17 @@ def grab_step(robot_location, block_location, grab_dist):
     pose = (Point({'x': avg(2), 'y': avg(3)}), avg(4))
     error = distance - grab_dist
     lateral = distance * math.sin(math.radians(angle))
-    log("Grab round %d: distance error %d mm, sideways %d mm (%d readings)"
-        % (grab['rounds'], error, lateral, n))
+    if grab.get('asked'):
+        asked_turn, asked_drive = grab['asked']
+        learn_gain('turn', asked_turn, angle)
+        if abs(angle) <= GRAIN_DRIVE_MAX_ANGLE:
+            # Only judge the drive if it really went toward the block (a turn
+            # that was off sent it sideways, so less distance got covered)
+            learn_gain('drive', asked_drive, error)
+        grab['asked'] = None
+    # Always printed (one line per round): shows on the robot how lining up goes
+    print("Grab round %d: distance error %d mm, sideways %d mm (%d readings), gains turn %.2f drive %.2f"
+          % (grab['rounds'], error, lateral, n, grab_gain['turn'], grab_gain['drive']))
 
     if abs(error) <= GRAPPLE_DISTANCE_TOL and abs(lateral) <= GRAPPLE_LATERAL_TOL:
         return True
@@ -336,11 +363,12 @@ def grab_step(robot_location, block_location, grab_dist):
         grab['window'] += GRAPPLE_MEASURE_TIME
         return False
 
-    # Safety net: a correction that clearly made it worse means the moves don't
-    # match the robot (turn direction / calibration) - stop instead of circling
+    # Safety net: still off to the same side and clearly worse after a
+    # correction = we turned the wrong way - stop instead of circling.
+    # (Off to the other side = overshot: the learned scale fixes that.)
     last = grab.get('last_lateral')
-    if last is not None and abs(lateral) > max(1.5 * abs(last), abs(last) + 20):
-        log("Grab: correction made it worse (%d -> %d mm sideways), check TURN_RATE" % (last, lateral))
+    if last is not None and lateral * last > 0 and abs(lateral) > max(1.5 * abs(last), abs(last) + 20):
+        print("Grab: correction made it worse (%d -> %d mm sideways), check TURN_RATE" % (last, lateral))
         return None
     grab['last_lateral'] = lateral
 
@@ -350,22 +378,26 @@ def grab_step(robot_location, block_location, grab_dist):
 
     # Face the block (rotating in place keeps the distance), then cover the gap
     heading = pose[1]
+    asked_turn = asked_drive = 0
     if abs(lateral) > GRAPPLE_LATERAL_TOL:
         # Same direction as the TURN state: a positive angle (block to that
         # side) means left wheel back, right wheel forward
-        turn = angle / TURN_RATE            # robot deg -> motor deg
+        turn = angle * grab_gain['turn'] / TURN_RATE    # robot deg -> motor deg
         encoder_move(-turn, turn)
         heading += angle
+        asked_turn = angle
     drive_mm = 0
     if abs(error) > GRAPPLE_DISTANCE_TOL:
         drive_mm = error
-        drive = error / MM_PER_MOTOR_DEG    # negative: too close, back up
+        drive = error * grab_gain['drive'] / MM_PER_MOTOR_DEG   # negative: too close, back up
         encoder_move(drive, drive)
+        asked_drive = error
+    grab['asked'] = (asked_turn, asked_drive)
     # Where the camera should see us once it catches up (to skip stale readings)
     grab['before'] = pose
     grab['expect'] = (Point({'x': pose[0].x + drive_mm * math.cos(math.radians(heading)),
                              'y': pose[0].y + drive_mm * math.sin(math.radians(heading))}), heading)
-    grab.update(since=time(), readings=[], extra=0, window=GRAPPLE_MEASURE_TIME)
+    grab.update(since=time(), moved_at=time(), readings=[], extra=0, window=GRAPPLE_MEASURE_TIME)
     return False
 
 def target_item(game_state):
