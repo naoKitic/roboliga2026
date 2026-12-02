@@ -444,6 +444,30 @@ class TestNaturalist(unittest.TestCase):
         self.assertEqual(wp.board[2][3], 0)
 
 
+class TestAttackPickup(unittest.TestCase):
+
+    def wp(self, bricks=(), trees=(), robot=(3, 3)):
+        """bricks: (id, x, y) cells, trees: (id, type, x, y) cells."""
+        wp = Waypoint(role="naturalist")
+        wp.update(game_state(
+            bricks=[(i, "wood") + centre(x, y) for i, x, y in bricks],
+            trees=[(i, t) + centre(x, y) for i, t, x, y in trees],
+            robot=centre(*robot)))
+        return wp
+
+    def test_cherry_not_guarding_a_brick_first(self):
+        wp = self.wp(bricks=[("b", 3, 2)],
+                     trees=[("guard", "cherry", 3, 2), ("near", "tree", 4, 3), ("far", "cherry", 1, 0)])
+        self.assertTrue(wp.plan_attack_pickup(P(3, 3)))
+        self.assertEqual(wp.next_block["id"], "far")
+        self.assertEqual(coords(wp.curr_path)[-1], (1, 0))
+        self.assertIsNone(wp.next_path)
+
+    def test_no_free_tree(self):
+        wp = self.wp(bricks=[("b", 3, 2)], trees=[("guard", "tree", 3, 2)])
+        self.assertFalse(wp.plan_attack_pickup(P(3, 3)))
+
+
 class TestNaturalistRelocate(unittest.TestCase):
 
     def wp(self, bricks=(), trees=(), robot=(3, 3)):
