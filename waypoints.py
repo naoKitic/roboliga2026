@@ -45,7 +45,9 @@ class Waypoint():
         # still held it, so without this the same cell gets picked again.
         self.planted = set()
         # -3: builder base, a no-go cell for the naturalist (never set for the builder)
-        self.OBSTACLES = (-1, -2, -3)
+        # -4: cell covered by the enemy robot, only while planning a route
+        self.OBSTACLES = (-1, -2, -3, -4)
+        self.enemy = None           # enemy robot's position (world), None if not seen
 
     def __str__(self):
         return "\n".join(
@@ -90,6 +92,10 @@ class Waypoint():
             for cell in self.builder_base:
                 self.board[cell.y][cell.x] = -3
         self.curr_robot = Point(new['robots'][ROBOT_ID]['position'])
+        self.enemy = None
+        for robot_id, robot in new['robots'].items():
+            if str(robot_id) != str(ROBOT_ID):
+                self.enemy = Point(robot['position'])
 
         for key, blocks in new['objects'].items():
 
@@ -196,12 +202,40 @@ class Waypoint():
         return True
     
     
-    def get_path(self):
-        # Off the grid (followed a block over the edge): plan from the
-        # nearest cell, an off-grid start has no routes at all
+    def start_cell(self):
+        """Our cell; off the grid (followed a block over the edge) the nearest one."""
         c = self.coord_to_map(self.curr_robot)
-        start = Point({'x': min(max(c.x, 0), NUM_CELLS_WIDTH - 1),
-                       'y': min(max(c.y, 0), NUM_CELLS_HEIGHT - 1)})
+        return Point({'x': min(max(c.x, 0), NUM_CELLS_WIDTH - 1),
+                      'y': min(max(c.y, 0), NUM_CELLS_HEIGHT - 1)})
+
+    def get_path(self):
+        start = self.start_cell()
+        fresh = self.curr_path is None and self.next_path is None
+        # Plan around the enemy robot; if that finds nothing (it stands on
+        # the only way / on our target), plan as if it weren't there
+        saved = self._block_enemy(start) if ENEMY_AVOID else {}
+        try:
+            self._plan_leg(start)
+        finally:
+            self._unblock(saved)
+        if fresh and saved and self.curr_path is None:
+            self._plan_leg(start)
+
+        if self.curr_path is None:
+            return None     # no route right now; caller waits and replans
+
+        path = self.curr_path
+        self.curr_path = self.next_path
+        self.next_path = None
+
+        # Already standing on the target cell: the caller expects at least a
+        # start and a target, so repeat the point (arrives immediately).
+        if len(path) == 1:
+            path = [path[0], path[0]]
+        return path
+
+    def _plan_leg(self, start):
+        """Fill curr_path (and next_path) for the next leg, as get_path needs."""
         if self.curr_path is None and self.next_path is None:
             self.find_next(start)
         elif self.next_path is None and self.role == "builder":
@@ -221,18 +255,83 @@ class Waypoint():
             if homes:
                 self.curr_path = min(homes, key=lambda h: h[0])[1]
 
-        if self.curr_path is None:
-            return None     # no route right now; caller waits and replans
+    # ---- enemy robot avoidance -------------------------------------------
 
-        path = self.curr_path
-        self.curr_path = self.next_path
-        self.next_path = None
+    def enemy_cells(self, keep=()):
+        """
+        (x, y) cells the enemy robot covers: every cell that comes within
+        ENEMY_CLEARANCE of its centre (it can straddle a cell border).
+        Cells in keep (our own) are left out.
+        """
+        if self.enemy is None:
+            return set()
+        ex, ey = self.enemy.x, self.enemy.y
+        cells = set()
+        for y in range(NUM_CELLS_HEIGHT):
+            for x in range(NUM_CELLS_WIDTH):
+                x0, y0 = 50 + 500 * x, 50 + 500 * y     # cell box (world)
+                dx = max(x0 - ex, 0, ex - (x0 + 500))
+                dy = max(y0 - ey, 0, ey - (y0 + 500))
+                if hypot(dx, dy) < ENEMY_CLEARANCE and (x, y) not in keep:
+                    cells.add((x, y))
+        return cells
 
-        # Already standing on the target cell: the caller expects at least a
-        # start and a target, so repeat the point (arrives immediately).
-        if len(path) == 1:
-            path = [path[0], path[0]]
-        return path
+    def _block_enemy(self, start):
+        """Mark the enemy's cells (not our own, not trees) as -4; returns what to restore."""
+        saved = {}
+        for x, y in self.enemy_cells(keep={(start.x, start.y)}):
+            if not self._is_obstacle(x, y):
+                saved[(x, y)] = self.board[y][x]
+                self.board[y][x] = -4
+        return saved
+
+    def _unblock(self, saved):
+        for (x, y), value in saved.items():
+            self.board[y][x] = value
+
+    def reroute(self, carrying):
+        """
+        The enemy blocks the leg we are driving: new route from our cell to
+        the same goal (the pickup, or the drop-off when carrying) around the
+        enemy's cells. True if one was found; get_path then returns it.
+        """
+        start = self.start_cell()
+        if carrying:
+            if self.role == "naturalist":
+                goals = [self.next_target] if self.next_target else []
+            else:
+                goals = list(self.base)
+        else:
+            goals = [self.next_block['location']] if self.next_block else []
+        saved = self._block_enemy(start)
+        try:
+            best = None
+            routes = self.routes(start)
+            for goal in goals:
+                if not (0 <= goal.x < NUM_CELLS_WIDTH and 0 <= goal.y < NUM_CELLS_HEIGHT):
+                    continue
+                if self._is_obstacle(goal.x, goal.y):
+                    if (goal.x, goal.y) in saved:
+                        continue    # the enemy stands on the goal: nothing to route to
+                    # Brick under a tree: routes can't end in it, search from it
+                    back = self.routes(goal)
+                    path = self.path_to(back, start)
+                    path, cost = (path[::-1], back[start][0]) if path else (None, 0)
+                else:
+                    path = self.path_to(routes, goal)
+                    cost = path and routes[goal][0]
+                if path and (best is None or cost < best[0]):
+                    best = (cost, path)
+        finally:
+            self._unblock(saved)
+        if best is None:
+            return False
+        if carrying:
+            self.curr_path, self.next_path = best[1], None
+        else:
+            # curr_path holds the planned leg from the pickup to the drop-off
+            self.curr_path, self.next_path = best[1], self.curr_path
+        return True
 
     
     def _cell_of(self, obj):
@@ -261,7 +360,7 @@ class Waypoint():
     def _in_tree_cell(self, cell):
         """True if the cell is on the board and holds a tree (or is no-go)."""
         return 0 <= cell.x < NUM_CELLS_WIDTH and 0 <= cell.y < NUM_CELLS_HEIGHT \
-            and self._is_obstacle(cell.x, cell.y)
+            and self.board[cell.y][cell.x] in (-1, -2, -3)    # not -4: the enemy moves on
 
     def near_obstacle(self, point):
         """

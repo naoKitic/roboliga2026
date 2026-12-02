@@ -626,5 +626,93 @@ class TestBuilderUnchanged(unittest.TestCase):
         self.assertFalse(wp.near_obstacle(P(*centre(2, 1))))   # the tree cell itself
 
 
+def with_enemy(state, x, y):
+    """Add the enemy robot at world (x, y) to a game_state."""
+    state["robots"]["enemy"] = {"position": {"x": x, "y": y}, "dir": 0}
+    return state
+
+
+class TestEnemyAvoidance(unittest.TestCase):
+
+    def test_enemy_cells(self):
+        wp = Waypoint(role="builder")
+        wp.update(with_enemy(game_state(), *centre(3, 1)))
+        self.assertEqual(wp.enemy_cells(), {(3, 1)})
+        # Right on the border between (3,1) and (4,1): both cells
+        wp.update(with_enemy(game_state(), 2050, 800))
+        self.assertEqual(wp.enemy_cells(), {(3, 1), (4, 1)})
+        wp.update(game_state())
+        self.assertEqual(wp.enemy_cells(), set())
+
+    def test_route_goes_around_enemy(self):
+        wp = Waypoint(role="builder")
+        wp.update(with_enemy(game_state(bricks=[("b", "wood") + centre(4, 0)], robot=centre(0, 0)),
+                             *centre(2, 0)))
+        path = wp.get_path()
+        self.assertIsNotNone(path)
+        for a, b in zip(path, path[1:]):
+            self.assertTrue(wp.line_of_sight(a, b))
+        # The enemy's cell is not on the route, and no leg crosses it
+        wp.board[0][2] = -4
+        for a, b in zip(path, path[1:]):
+            self.assertTrue(wp.line_of_sight(a, b), "leg %s -> %s crosses the enemy" % (a, b))
+        self.assertEqual(wp.board[0][2], -4)
+
+    def test_board_is_restored_after_planning(self):
+        wp = Waypoint(role="builder")
+        wp.update(with_enemy(game_state(bricks=[("b", "wood") + centre(4, 0)], robot=centre(0, 0)),
+                             *centre(2, 0)))
+        wp.get_path()
+        self.assertNotIn(-4, [v for row in wp.board for v in row])
+
+    def test_plans_anyway_when_enemy_stands_on_the_only_brick(self):
+        wp = Waypoint(role="builder")
+        wp.update(with_enemy(game_state(bricks=[("b", "wood") + centre(3, 2)], robot=centre(0, 0)),
+                             *centre(3, 2)))
+        self.assertIsNotNone(wp.get_path())
+        self.assertEqual(wp.next_block["id"], "b")
+
+    def test_enemy_cell_is_no_tree_penalty(self):
+        wp = Waypoint(role="builder")
+        wp.update(with_enemy(game_state(bricks=[("b", "wood") + centre(3, 2)]), *centre(3, 2)))
+        saved = wp._block_enemy(P(0, 0))
+        try:
+            self.assertEqual(wp.brick_points(wp.curr["construction_material"]["b"]), 2)
+        finally:
+            wp._unblock(saved)
+
+    def test_reroute_around_enemy_keeps_the_trip(self):
+        # Going for a brick at (4,0) along row 0; the enemy steps in at (2,0)
+        wp = Waypoint(role="builder")
+        wp.update(game_state(bricks=[("b", "wood") + centre(4, 0)], robot=centre(0, 0)))
+        wp.get_path()
+        home_leg = wp.curr_path
+        wp.update(with_enemy(game_state(bricks=[("b", "wood") + centre(4, 0)], robot=centre(1, 0)),
+                             *centre(2, 0)))
+        self.assertTrue(wp.reroute(carrying=False))
+        self.assertEqual(coords(wp.curr_path)[0], (1, 0))
+        self.assertEqual(coords(wp.curr_path)[-1], (4, 0))
+        self.assertNotIn((2, 0), coords(wp.curr_path))
+        self.assertIs(wp.next_path, home_leg)       # the leg home is kept
+        self.assertEqual(wp.next_block["id"], "b")
+
+    def test_no_reroute_when_enemy_stands_on_the_goal(self):
+        wp = Waypoint(role="builder")
+        wp.update(game_state(bricks=[("b", "wood") + centre(4, 0)], robot=centre(0, 0)))
+        wp.get_path()
+        wp.update(with_enemy(game_state(bricks=[("b", "wood") + centre(4, 0)], robot=centre(1, 0)),
+                             *centre(4, 0)))
+        self.assertFalse(wp.reroute(carrying=False))
+
+    def test_naturalist_reroute_to_planting_cell(self):
+        wp = Waypoint(role="naturalist")
+        wp.next_target = P(4, 1)
+        wp.update(with_enemy(game_state(robot=centre(1, 1)), *centre(2, 1)))
+        self.assertTrue(wp.reroute(carrying=True))
+        self.assertEqual(coords(wp.curr_path)[-1], (4, 1))
+        self.assertNotIn((2, 1), coords(wp.curr_path))
+        self.assertIsNone(wp.next_path)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

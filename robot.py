@@ -305,6 +305,18 @@ def find_enemy(game_state):
             return robot
     return None
 
+def enemy_ahead(game_state, curr, robot_dir):
+    """
+    Avoidance (not attacking): True if the enemy robot is close and in front
+    of us, so driving on would run into it.
+    """
+    enemy = find_enemy(game_state)
+    if enemy is None:
+        return False
+    e = Point(enemy['position'])
+    return get_distance(curr, e) < ENEMY_STOP_DISTANCE \
+        and abs(get_angle(curr, robot_dir, e)) < ENEMY_AHEAD_ANGLE
+
 def attack_enemy():
     """
     Naturalist with nothing left to plant or move: grab the enemy robot and
@@ -477,6 +489,8 @@ try:
         lost_since = None
         history = deque()
         stuck_count = 0
+        enemy_since = None      # when the enemy started blocking us (avoidance)
+        enemy_next_try = 0      # next time to try a route around it
          
         trip_times.clear()
         plan_start = time()
@@ -738,8 +752,29 @@ try:
                     state = State.TURN
                     continue
 
-                speed_left, speed_right = forward_speeds(
-                    distance, angle, CARRY_FWD_TURN_MAX if carrying else FWD_TURN_MAX)
+                if ENEMY_AVOID and enemy_ahead(game_state, curr, robot_dir):
+                    # Enemy right in front: stop. If it stays, drive around it.
+                    speed_left = speed_right = 0
+                    now = time()
+                    if enemy_since is None:
+                        enemy_since, enemy_next_try = now, now + ENEMY_WAIT_TIME
+                        log("Enemy ahead, waiting")
+                    elif now >= enemy_next_try:
+                        enemy_next_try = now + ENEMY_WAIT_TIME
+                        if board.reroute(carrying):
+                            log("Enemy in the way, driving around it")
+                            stop_motors()
+                            arrived = True      # the main loop takes the new route
+                            continue
+                        if not carrying and now - enemy_since >= ENEMY_GIVE_UP_TIME:
+                            abort_trip("Enemy blocks the pickup")
+                            is_block_path = True
+                            arrived = True
+                            continue
+                else:
+                    enemy_since = None
+                    speed_left, speed_right = forward_speeds(
+                        distance, angle, CARRY_FWD_TURN_MAX if carrying else FWD_TURN_MAX)
             elif state == State.GRAB_BLOCK:
                 if state_changed:
                     PID_frwd_base.reset()

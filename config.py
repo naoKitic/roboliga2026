@@ -111,6 +111,13 @@ BUILDER_BASE = [(6, 1), (6, 2)]      # cells (x, y)
 NATURALIST_BASE = [(0, 1), (0, 2)]   # cells (x, y), the tree supply
 BRICK_MOVING_DIST = 60 # a brick that shifted more than this (mm) is being moved ...
 BRICK_STILL_TIME = 1.5 # ... and counts as moving for this long (s): no planting there
+ENEMY_AVOID = True # route around the enemy robot and stop if it is right ahead
+                   # (not while attacking it)
+ENEMY_CLEARANCE = 250 # planning: cells within this (mm) of the enemy's centre are blocked
+ENEMY_STOP_DISTANCE = 450 # driving: enemy closer than this (mm, centre to centre) ...
+ENEMY_AHEAD_ANGLE = 50 # ... and within this angle (deg) of our heading: stop
+ENEMY_WAIT_TIME = 0.8 # still in the way after this long (s): drive around it
+ENEMY_GIVE_UP_TIME = 4.0 # going for a pickup and no way around for this long: pick another
 ATTACK_ENABLED = True # naturalist with nothing to plant/move: True = grab and push
                       # the enemy robot, False = just stand still
 ATTACK_GRAPPLE_DISTANCE = 300 # naturalist attack: grab the enemy robot at this
