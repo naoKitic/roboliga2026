@@ -87,7 +87,7 @@ GRAPPLE_STALE_DEG_MM = 5 # comparing poses: 1 deg of heading counts as this many
 GRAIN_MIN = {'turn': 4, 'drive': 25} # learn the move scale only from moves at least
                                      # this big (deg / mm): smaller ones are mostly noise
 GRAIN_DRIVE_MAX_ANGLE = 10 # ... and the drive scale only when we ended up facing the block
-GRAPPLE_MOVE_SPEED = 300 # motor deg/s for the encoder moves while lining up
+GRAPPLE_MOVE_SPEED = 300 / GEAR_RATIO # motor deg/s for the encoder moves while lining up
 MM_PER_MOTOR_DEG = 3.14159 * 56 / 360 * GEAR_RATIO # mm driven per motor degree (56 mm
                  # wheels). Calibrate: grabs always short -> raise, always too far -> lower
 GRAB_MISSING_TIME = 0.5 # target not seen this long (s) while grabbing = gone
@@ -97,6 +97,8 @@ GRAPPLE_PUSH_TIME = 1.0 # creeping toward the block for this long (s) ...
 GRAPPLE_PUSH_PROGRESS = 15 # ... while getting less than this much (mm) closer = it's
                            # touching the grapple (pushed along / pinned): grab now
 GRAB_TIMEOUT = 15 # give up on a block after this long (s) in the grab approach
+APPROACH_SLOW_DISTANCE = 900 # last leg: this close (mm) to the block, slow down to ...
+APPROACH_SPEED = SPEED_BASE_MAX / GEAR_RATIO # ... this wheel speed, so the grab stop doesn't skid
 GRAPPLE_START_DISTANCE = 400 # on the last leg, switch to the grab approach once
                              # the block is this close
 GRAPPLE_APPROACH_KP = 3 / GEAR_RATIO # grab approach: wheel speed per mm of distance error

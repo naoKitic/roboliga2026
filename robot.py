@@ -84,8 +84,18 @@ def check_game_time(game_state):
         raise Exception("Time ran out")
 
 def check_robot(game_state):
-    if ROBOT_ID not in game_state['robots']:
-        raise Exception("Robot not found")
+    """Robot not seen by the camera: stop and wait. Returns the freshest game state."""
+    if ROBOT_ID in game_state['robots']:
+        return game_state
+    stop_motors()
+    log("Robot not found, waiting...")
+    while ROBOT_ID not in game_state['robots']:
+        check_button()
+        sleep(0.1)
+        game_state = request_state(conn)
+        check_game_on(game_state)
+    log("Robot found again")
+    return game_state
 
 
 def check_button():
@@ -477,7 +487,7 @@ def attack_enemy():
             check_game_on(game_state)
             game_state = check_game_pause(game_state)
             check_game_time(game_state)
-            check_robot(game_state)
+            game_state = check_robot(game_state)
             check_button()
             board.update(game_state)
 
@@ -617,6 +627,7 @@ try:
         game_state = request_state(conn)
         game_on = game_state['game_on']
         sleep(0.1)
+    game_state = check_robot(game_state)
     
     board.update(game_state)
     
@@ -658,7 +669,7 @@ try:
             check_game_on(game_state)
             game_state = check_game_pause(game_state)
             check_game_time(game_state)
-            check_robot(game_state)
+            game_state = check_robot(game_state)
             check_button()
             board.update(game_state)
             continue
@@ -717,7 +728,7 @@ try:
             check_game_on(game_state)
             game_state = check_game_pause(game_state)
             check_game_time(game_state)
-            check_robot(game_state)
+            game_state = check_robot(game_state)
             check_button()
 
             # ~ # The block we are going for is gone (taken by someone else):
@@ -920,6 +931,12 @@ try:
                     enemy_since = None
                     speed_left, speed_right = forward_speeds(
                         distance, angle, CARRY_FWD_TURN_MAX if carrying else FWD_TURN_MAX)
+                    if is_block_path and target_idx >= len(targets) - 1 and item is not None \
+                            and get_distance(curr, Point(item['position'])) <= APPROACH_SLOW_DISTANCE:
+                        # Near the block: drop to the pre-gear speed so the stop for the
+                        # grab doesn't skid. Scale both wheels to keep the same arc.
+                        scale = min(1, APPROACH_SPEED / max(abs(speed_left), abs(speed_right), 1))
+                        speed_left, speed_right = speed_left * scale, speed_right * scale
             elif state == State.GRAB_BLOCK:
                 if state_changed:
                     PID_frwd_base.reset()
