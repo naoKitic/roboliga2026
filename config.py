@@ -2,6 +2,9 @@ from ev3dev2.motor import LargeMotor, OUTPUT_B, OUTPUT_C, OUTPUT_A, OUTPUT_D
 
 #### CONFIGURATIONS ####################################################
 
+GEAR_RATIO = 3 # wheel turns per motor turn (24:8 gears). Speeds below that steer/turn/line up
+                # are divided by it so the robot moves as before; only SPEED_MAX straights get faster
+
 LOOP_SLEEP = 0.02 # pause per control tick (s); the server request already paces
                   # the loop, a long sleep only makes position updates staler
 SPEED_MAX = 1000 # Max allowed speed by any of the motors
@@ -25,23 +28,23 @@ ANGLE_TURN_ENTER = 75 # while driving, stop and rotate in place only when the
 ANGLE_TURN_EXIT = 25  # ... and keep rotating until it is below this (hysteresis)
 NEAR_TARGET_RADIUS = 350 # closer than this to a waypoint never rotate in place
                          # (angle to a nearby point swings wildly)
-TURN_RATE = 0.6 # robot rotation (deg/s) per unit of wheel speed when turning in
+TURN_RATE = 0.6 * GEAR_RATIO # robot rotation (deg/s) per unit of wheel speed when turning in
                 # place = wheel diameter / track width (56 mm wheels, 95 mm track).
                 # Caps turns so a slow server can't make the robot overshoot and spin.
                 # Too high is safe (turns gentler); still swinging back and forth: raise
-TURN_SPEED_MIN = 150 # min wheel speed while rotating in place (avoids crawling)
-FWD_TURN_MAX = 500 # max steering correction while driving forward
+TURN_SPEED_MIN = 150 / GEAR_RATIO # min wheel speed while rotating in place (avoids crawling)
+FWD_TURN_MAX = 500 / GEAR_RATIO # max steering correction while driving forward
 CARRY_ANGLE_TURN_ENTER = 30 # carrying a block: turn in place above this heading
-CARRY_ANGLE_TURN_EXIT = 20  # error, until below this, then drive straight & fast
-CARRY_TURN_SPEED_MAX = 400  # carrying: max wheel speed turning in place (block grip)
-CARRY_FWD_TURN_MAX = 200    # carrying: max steering correction while driving
+CARRY_ANGLE_TURN_EXIT = 10  # error, until below this, then drive straight & fast
+CARRY_TURN_SPEED_MAX = 250 / GEAR_RATIO  # carrying: max wheel speed turning in place (block grip)
+CARRY_FWD_TURN_MAX = 200 / GEAR_RATIO    # carrying: max steering correction while driving
 FWD_MIN_SCALE = 0.25 # forward speed is scaled by cos(angle error), but never
                      # below this fraction, so the robot arcs instead of stopping
 STUCK_TIME = 1.5 # stuck check looks at the last this many seconds:
-STUCK_SPEED_MIN = 150 # ... wheels asked for at least this on average,
+STUCK_SPEED_MIN = 150 / GEAR_RATIO # ... wheels asked for at least this on average,
 STUCK_DISTANCE = 40 # ... but the robot moved less than this (mm)
 STUCK_ANGLE = 8 # ... and turned less than this (deg)
-STUCK_BACKUP_SPEED = 300 # then back off at this wheel speed ...
+STUCK_BACKUP_SPEED = 300 / GEAR_RATIO # then back off at this wheel speed ...
 STUCK_BACKUP_TIME = 0.8 # ... for this long (s)
 STUCK_MAX_RETRIES = 2 # stuck more often on one trip: skip the waypoint / pickup
 BLOCK_CLEARANCE = 200 # sidestep blocks that a leg passes closer than this (mm):
@@ -77,17 +80,17 @@ GRAPPLE_PUSH_PROGRESS = 15 # ... while getting less than this much (mm) closer =
 GRAB_TIMEOUT = 15 # give up on a block after this long (s) in the grab approach
 GRAPPLE_START_DISTANCE = 400 # on the last leg, switch to the grab approach once
                              # the block is this close
-GRAPPLE_APPROACH_KP = 5 # grab approach: wheel speed per mm of distance error
-GRAPPLE_APPROACH_SPEED = 600 # max wheel speed while lining up with the block
-GRAPPLE_SPEED_MIN = 120 # min wheel speed while lining up (so the wheels don't stall)
+GRAPPLE_APPROACH_KP = 3 / GEAR_RATIO # grab approach: wheel speed per mm of distance error
+GRAPPLE_APPROACH_SPEED = 600 / GEAR_RATIO # max wheel speed while lining up with the block
+GRAPPLE_SPEED_MIN = 80 / GEAR_RATIO # min wheel speed while lining up (so the wheels don't stall)
 CARRY_LOST_DISTANCE = 450 # carried item further than this from the robot ...
 CARRY_LOST_TIME = 0.4 # ... for this long (s) = grab missed / dropped
 GRAPPLE_UP = 0 # arm encoder position when raised (zeroed at startup)
 
 GRAPPLE_DOWN = -140 # arm encoder position when fully down on the block
 GRAPPLE_SPEED = 80 # arm speed in %
-RELEASE_BACKUP_SPEED = 600 # after dropping a block/tree, back away at this wheel speed
-RELEASE_BACKUP_TIME = 0.3 # ... for this long (s), so the next trip doesn't push it
+RELEASE_BACKUP_SPEED = 300 / GEAR_RATIO # after dropping a block/tree, back away at this wheel speed
+RELEASE_BACKUP_TIME = 0.6 # ... for this long (s), so the next trip doesn't push it
 
 # Game board parameters
 NUM_CELLS_WIDTH = 7
@@ -123,17 +126,17 @@ ATTACK_RECHECK_TIME = 1.0 # while attacking, look for planting work this often (
 # ~ PID_TURN_INT_MAX = 100
 
 # Obračanje na mestu in zavijanje med vožnjo naravnost
-PID_TURN_KP = -4.0        # rotating in place
-PID_FWD_TURN_KP = -5.0    # steering while driving forward (needs to be strong
+PID_TURN_KP = -4.0 / GEAR_RATIO        # rotating in place
+PID_FWD_TURN_KP = -5.0 / GEAR_RATIO    # steering while driving forward (needs to be strong
                           # enough to actually curve at full speed)
-PID_TURN_KI = -0.5
+PID_TURN_KI = -0.5 / GEAR_RATIO
 PID_TURN_KD = 0.0
-PID_TURN_INT_MAX = 100
+PID_TURN_INT_MAX = 100 / GEAR_RATIO
 
 # Pid for going forward
-PID_STRAIGHT_KP = 10
+PID_STRAIGHT_KP = 10 / GEAR_RATIO
 PID_STRAIGHT_KI = 0
-PID_STRAIGHT_KD = 3
+PID_STRAIGHT_KD = 3 / GEAR_RATIO
 PID_STRAIGHT_INT_MAX = 100
 
 # Robot configurations
