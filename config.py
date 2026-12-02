@@ -73,6 +73,10 @@ GRAPPLE_MAX_TRIES = 1 # after this many settle checks that just miss, grab anywa
                       # if within the loose window below (noise > the tight window)
 GRAPPLE_DISTANCE_TOL_LOOSE = 25 # loose window: distance error (mm) ...
 GRAPPLE_LATERAL_TOL_LOOSE = 15  # ... and sideways offset (mm)
+PLACE_EDGE_MARGIN = 100 # naturalist: drop the tree at least this far (mm) inside the cell
+PLACE_BRICK_CLEARANCE = 200 # ... and this far from the bricks in it (not on / against them)
+SUPPLY_TRACK_DIST = 80 # naturalist at the supply: keep following the chosen tree if it
+                       # shows up within this (mm) of where it was (ids may swap)
 PLACE_DISTANCE_TOL = 80 # naturalist dropping a tree: the cell is 500 mm wide, so
 PLACE_LATERAL_TOL = 80  # +- this (mm) is plenty - drop at once, no settle/retries
 # Grab: measure standing still, then one exact encoder move, repeat

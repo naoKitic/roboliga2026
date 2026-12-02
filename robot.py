@@ -711,6 +711,12 @@ try:
         # Naturalist carrying a tree: the last waypoint is the cell to plant
         # in, which is approached in PLACE instead of driven onto
         is_place_path = ROLE == "naturalist" and not is_block_path
+        # Naturalist going to the supply: which tree is decided on arrival
+        # (nearest to us), then followed by position - in the packed supply the
+        # camera's ids can swap, and the one picked when planning may be behind others
+        supply_pickup = ROLE == "naturalist" and is_block_path and board.next_block is not None \
+            and board.next_block['location'] in board.naturalist_base
+        pick_pos = None
         
         if len(targets) >= 2:
             targets_raw = []
@@ -726,8 +732,13 @@ try:
             # (the block we go for / carry is not one to avoid)
             targets_raw[0] = board.curr_robot
             skip = (board.next_block['id'],) if board.next_block else ()
-            targets = board.detour(targets_raw, skip_ids=skip)
-            avoid = board.avoid_blocks(targets_raw, skip)
+            if is_place_path:
+                # Planting: not the cell centre (bricks lie there) but a spot
+                # in the cell clear of the bricks, on the side we come from.
+                # The bricks in that cell are to be driven around, not pushed.
+                targets_raw[-1] = board.drop_point(board.next_target, targets_raw[-2])
+            targets = board.detour(targets_raw, skip_ids=skip, ignore_end=not is_place_path)
+            avoid = board.avoid_blocks(targets_raw, skip, ignore_end=not is_place_path)
             target = targets[1]
             # Waypoints next to a tree cell: reach them precisely and turn on
             # the spot, curving early there would cut over the tree cell
@@ -827,6 +838,14 @@ try:
                     is_block_path = True
                     arrived = True
                     continue
+
+            if supply_pickup and (state == State.GRAB_BLOCK or (
+                    state in (State.TURN, State.FORWARD) and target_idx >= len(targets) - 1)):
+                found = board.nearest_supply_tree(pick_pos or curr)
+                if found and (pick_pos is None or
+                              get_distance(pick_pos, Point(found[1]['position'])) <= SUPPLY_TRACK_DIST):
+                    board.next_block['id'] = found[0]
+                    pick_pos = Point(found[1]['position'])
 
             # Last leg to the block: hand over to the slow grab approach once
             # near the block itself (it can sit anywhere in its cell, so driving

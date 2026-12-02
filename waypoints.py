@@ -445,6 +445,44 @@ class Waypoint():
             pickups.append((tree["id"], "trees", cell, 1))
         return pickups
 
+    def drop_point(self, cell, approach):
+        """
+        Where in `cell` to put the tree (world coords): inside the cell by
+        PLACE_EDGE_MARGIN, at least PLACE_BRICK_CLEARANCE from every brick, and
+        of those the point nearest `approach` (where we come from) - preferring
+        ones reachable in a straight line past the bricks - so we never
+        drive over the bricks to get there. No such point: the one furthest
+        from the bricks.
+        """
+        x0, y0 = 50 + 500 * cell.x + PLACE_EDGE_MARGIN, 50 + 500 * cell.y + PLACE_EDGE_MARGIN
+        size = 500 - 2 * PLACE_EDGE_MARGIN
+        bricks = [Point(b["position"]) for b in self.curr["construction_material"].values()
+                  if self._cell_of(b) == cell]
+        steps = max(1, size // 50)
+        best = best_far = None
+        for i in range(steps + 1):
+            for j in range(steps + 1):
+                p = Point({'x': x0 + size * i / steps, 'y': y0 + size * j / steps})
+                clear = min((hypot(p.x - b.x, p.y - b.y) for b in bricks), default=float('inf'))
+                if clear >= PLACE_BRICK_CLEARANCE:
+                    # Prefer spots we can drive to in a straight line past the
+                    # bricks (no swerving around them), then the nearest
+                    straight = all(_seg_point_dist(approach.x, approach.y, p.x, p.y, b.x, b.y)
+                                   >= BLOCK_CLEARANCE for b in bricks)
+                    score = (not straight, hypot(p.x - approach.x, p.y - approach.y))
+                    if best is None or score < best[0]:
+                        best = (score, p)
+                if best_far is None or clear > best_far[0]:
+                    best_far = (clear, p)
+        return best[1] if best else best_far[1]
+
+    def nearest_supply_tree(self, near):
+        """(id, tree) of the supply tree nearest to world point `near`, or None."""
+        if not self.supply:
+            return None
+        return min(self.supply.items(), key=lambda kv: hypot(
+            kv[1]["position"]["x"] - near.x, kv[1]["position"]["y"] - near.y))
+
     def mark_planted(self, cell):
         """Remember that a tree was dropped in this cell (map coords)."""
         self.planted.add((cell.x, cell.y))
@@ -678,7 +716,7 @@ class Waypoint():
         return self.path_to(self.routes(start), end)
 
 
-    def detour(self, points, skip_ids=()):
+    def detour(self, points, skip_ids=(), ignore_end=True):
         """
         World-coord path -> the same path plus sidesteps around blocks.
         A leg passing within BLOCK_CLEARANCE of a block gets two points beside
@@ -686,7 +724,7 @@ class Waypoint():
         the first/last cell (stood on / picked up) and skip_ids are ignored.
         Only geometry per leg and block - no grid search, cheap on the EV3.
         """
-        blocks = self.avoid_blocks(points, skip_ids)
+        blocks = self.avoid_blocks(points, skip_ids, ignore_end)
         out = [points[0]]
         for p in points[1:]:
             out += self._detour_leg(out[-1], p, blocks, BLOCK_DETOUR_DEPTH)
@@ -840,9 +878,13 @@ class Waypoint():
         ts += [((y1 if uy > 0 else y0) - to.y) / uy] if uy else []
         return max(0, min(ts))
 
-    def avoid_blocks(self, points, skip_ids=()):
-        """World positions of the blocks a path must not push (see detour)."""
-        ends = (self.coord_to_map(points[0]), self.coord_to_map(points[-1]))
+    def avoid_blocks(self, points, skip_ids=(), ignore_end=True):
+        """
+        World positions of the blocks a path must not push (see detour).
+        ignore_end=False: also the blocks in the last cell (naturalist planting
+        there - the bricks stay where they are, the tree goes beside them).
+        """
+        ends = (self.coord_to_map(points[0]),) + ((self.coord_to_map(points[-1]),) if ignore_end else ())
         return [Point(b["position"]) for i, b in self.curr["construction_material"].items()
                 if i not in skip_ids and self.coord_to_map(Point(b["position"])) not in ends]
 

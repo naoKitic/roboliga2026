@@ -715,5 +715,56 @@ class TestEnemyAvoidance(unittest.TestCase):
         self.assertIsNone(wp.next_path)
 
 
+class TestNaturalistPlacing(unittest.TestCase):
+
+    def cell_box(self, x, y):
+        return 50 + 500 * x, 50 + 500 * y, 550 + 500 * x, 550 + 500 * y
+
+    def test_drop_point_beside_brick_on_approach_side(self):
+        wp = Waypoint(role="naturalist")
+        wp.update(game_state(bricks=[("b", "wood") + centre(3, 1)]))
+        approach = P(*centre(1, 1))                 # coming from the left
+        drop = wp.drop_point(P(3, 1), approach)
+        bx, by = centre(3, 1)
+        self.assertGreaterEqual(((drop.x - bx) ** 2 + (drop.y - by) ** 2) ** 0.5, 200)
+        x0, y0, x1, y1 = self.cell_box(3, 1)
+        self.assertTrue(x0 + 100 <= drop.x <= x1 - 100 and y0 + 100 <= drop.y <= y1 - 100)
+        self.assertLess(drop.x, bx)                 # on our side of the brick, not behind it
+
+    def test_drop_point_without_bricks_is_nearest_inside_point(self):
+        wp = Waypoint(role="naturalist")
+        wp.update(game_state())
+        drop = wp.drop_point(P(3, 1), P(*centre(1, 1)))
+        x0, y0, x1, y1 = self.cell_box(3, 1)
+        self.assertEqual(drop.x, x0 + 100)          # closest edge, kept inside
+
+    def test_drop_point_crowded_cell_takes_most_room(self):
+        wp = Waypoint(role="naturalist")
+        x0, y0, x1, y1 = self.cell_box(3, 1)
+        bricks = [("b%d" % i, "wood", x, y) for i, (x, y) in enumerate(
+            [(x0 + 150, y0 + 150), (x1 - 150, y0 + 150), (x0 + 150, y1 - 150),
+             (x1 - 150, y1 - 150), ((x0 + x1) / 2, (y0 + y1) / 2)])]
+        wp.update(game_state(bricks=bricks))
+        drop = wp.drop_point(P(3, 1), P(*centre(1, 1)))
+        self.assertTrue(x0 + 100 <= drop.x <= x1 - 100 and y0 + 100 <= drop.y <= y1 - 100)
+        nearest = min(((drop.x - b[2]) ** 2 + (drop.y - b[3]) ** 2) ** 0.5 for b in bricks)
+        self.assertGreater(nearest, 100)
+
+    def test_planting_path_avoids_bricks_in_target_cell(self):
+        wp = Waypoint(role="naturalist")
+        wp.update(game_state(bricks=[("b", "wood") + centre(3, 1)]))
+        pts = [P(*centre(1, 1)), P(*centre(3, 1))]
+        self.assertEqual(wp.avoid_blocks(pts), [])                  # default: end cell ignored
+        self.assertEqual(len(wp.avoid_blocks(pts, ignore_end=False)), 1)
+
+    def test_nearest_supply_tree(self):
+        wp = Waypoint(role="naturalist")
+        wp.update(game_state(trees=[("far", "tree", 120, 650), ("near", "tree", 420, 900)]))
+        self.assertEqual(wp.nearest_supply_tree(P(900, 900))[0], "near")
+        self.assertEqual(wp.nearest_supply_tree(P(100, 640))[0], "far")
+        wp.update(game_state())
+        self.assertIsNone(wp.nearest_supply_tree(P(900, 900)))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
