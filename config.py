@@ -68,10 +68,23 @@ GRAPPLE_SETTLE_TIME = 0.15 # ... still true after standing still this long (s): 
                           # server position lags, readings while moving are stale
 GRAPPLE_MAX_TRIES = 1 # after this many settle checks that just miss, grab anyway
                       # if within the loose window below (noise > the tight window)
-GRAPPLE_DISTANCE_TOL_LOOSE = 40 # loose window: distance error (mm) ...
-GRAPPLE_LATERAL_TOL_LOOSE = 30  # ... and sideways offset (mm)
+GRAPPLE_DISTANCE_TOL_LOOSE = 25 # loose window: distance error (mm) ...
+GRAPPLE_LATERAL_TOL_LOOSE = 15  # ... and sideways offset (mm)
 PLACE_DISTANCE_TOL = 80 # naturalist dropping a tree: the cell is 500 mm wide, so
 PLACE_LATERAL_TOL = 80  # +- this (mm) is plenty - drop at once, no settle/retries
+# Grab: measure standing still, then one exact encoder move, repeat
+GRAPPLE_LAG = 0.15 # after stopping, wait this long (s) for the server to catch up ...
+GRAPPLE_MEASURE_TIME = 0.1 # ... then average the readings over this long (s)
+GRAPPLE_MAX_ROUNDS = 4 # measure+move rounds; then grab if within the loose window, else give up
+GRAPPLE_EXTRA_MEASURES = 2 # inside the loose window: average this many extra windows
+                           # (noise) before grabbing, instead of moving again
+GRAPPLE_STALE_TIMEOUT = 0.6 # after a move, skip readings still showing the old pose
+                            # (server lag > GRAPPLE_LAG) for at most this long (s)
+GRAPPLE_STALE_DEG_MM = 5 # comparing poses: 1 deg of heading counts as this many mm
+GRAPPLE_MOVE_SPEED = 300 # motor deg/s for the encoder moves while lining up
+MM_PER_MOTOR_DEG = 3.14159 * 56 / 360 * GEAR_RATIO # mm driven per motor degree (56 mm
+                 # wheels). Calibrate: grabs always short -> raise, always too far -> lower
+GRAB_MISSING_TIME = 0.5 # target not seen this long (s) while grabbing = gone
 GRAPPLE_ANGLE_OFFSET = 0 # deg; if grabs always miss to one side, the grapple or the
                          # camera marker is off-centre: + aims more left, - more right
 GRAPPLE_PUSH_TIME = 1.0 # creeping toward the block for this long (s) ...

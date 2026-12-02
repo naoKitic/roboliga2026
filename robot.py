@@ -125,7 +125,7 @@ def get_distance(p1: Point, p2: Point) -> float:
 # Per-trip time breakdown (seconds per phase), printed after every trip so we
 # can see where the time goes: driving states, server waits, arm, backing up
 trip_times = {}
-BLOCKING = ('arm', 'backup', 'unstick')     # timed inside a tick, not part of the state
+BLOCKING = ('arm', 'backup', 'unstick', 'grabmove')     # timed inside a tick, not part of the state
 
 def add_time(phase, seconds):
     trip_times[phase] = trip_times.get(phase, 0.0) + seconds
@@ -260,6 +260,103 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
     forward = min(max(error * GRAPPLE_APPROACH_KP, GRAPPLE_SPEED_MIN), GRAPPLE_APPROACH_SPEED)
     turn = limit_turn(min(max(turn, -forward), forward), angle)
     return forward - turn, forward + turn, False
+
+# Grabbing a block: measure while standing still, then correct with one exact
+# encoder move (no camera in the loop while moving), repeat until lined up.
+# Steering on the camera while moving was slow and imprecise: its positions
+# lag, so every correction was based on where we had been.
+grab = {'phase': None}
+
+def encoder_move(left_deg, right_deg, speed=GRAPPLE_MOVE_SPEED):
+    """Turn the wheels by exact motor degrees (encoders), wait until done."""
+    start = time()
+    for motor, deg in ((left_motor, left_deg), (right_motor, right_deg)):
+        if abs(deg) >= 1:
+            motor.run_to_rel_pos(position_sp=round(deg), speed_sp=speed, stop_action="brake")
+    deadline = start + 0.3 + 2.0 * max(abs(left_deg), abs(right_deg)) / speed
+    sleep(0.02)     # let the motors report 'running' before polling
+    while time() < deadline and ('running' in left_motor.state or 'running' in right_motor.state):
+        sleep(0.005)
+    stop_motors()
+    add_time('grabmove', time() - start)
+
+def grab_step(robot_location, block_location, grab_dist):
+    """
+    One tick of lining up with a block. Stand still for GRAPPLE_LAG (the
+    server catches up), average the readings for GRAPPLE_MEASURE_TIME, then:
+    - lined up (tight window) -> True: grab now
+    - nearly (loose window) -> average longer instead of moving (noise, not
+      position, is what's left), then grab
+    - else turn by the measured angle and drive the measured distance error
+      with the encoders, and measure again
+    Readings that still show where we were before the last move (the server
+    lagging more than GRAPPLE_LAG) are skipped.
+    Returns True (grab), False (keep going) or None (can't line up: give up).
+    """
+    now = time()
+    if grab['phase'] is None:
+        grab.update(phase='measure', since=now, readings=[], rounds=0, extra=0,
+                    window=GRAPPLE_MEASURE_TIME, before=None, expect=None)
+    if now - grab['since'] < GRAPPLE_LAG:
+        return False
+    robot_point = Point(robot_location['position'])
+    robot_dir = robot_location['dir']
+    if grab['expect'] and now - grab['since'] < GRAPPLE_STALE_TIMEOUT:
+        # Still the pose from before the move? Then it's stale: wait
+        pose_gap = lambda p: get_distance(robot_point, p[0]) + \
+            GRAPPLE_STALE_DEG_MM * abs((robot_dir - p[1] + 180) % 360 - 180)
+        if pose_gap(grab['before']) < pose_gap(grab['expect']):
+            grab['since'] = now - GRAPPLE_LAG     # restart the measuring window
+            grab['readings'] = []
+            return False
+    block_point = Point(block_location['position'])
+    grab['readings'].append((get_distance(robot_point, block_point),
+                             get_angle(robot_point, robot_dir, block_point) - GRAPPLE_ANGLE_OFFSET,
+                             robot_point.x, robot_point.y, robot_dir))
+    if now - grab['since'] < GRAPPLE_LAG + grab['window'] or len(grab['readings']) < 2:
+        return False
+
+    n = len(grab['readings'])
+    avg = lambda i: sum(r[i] for r in grab['readings']) / n
+    distance, angle = avg(0), avg(1)
+    pose = (Point({'x': avg(2), 'y': avg(3)}), avg(4))
+    error = distance - grab_dist
+    lateral = distance * math.sin(math.radians(angle))
+    log("Grab round %d: distance error %d mm, sideways %d mm (%d readings)"
+        % (grab['rounds'], error, lateral, n))
+
+    if abs(error) <= GRAPPLE_DISTANCE_TOL and abs(lateral) <= GRAPPLE_LATERAL_TOL:
+        return True
+    if abs(error) <= GRAPPLE_DISTANCE_TOL_LOOSE and abs(lateral) <= GRAPPLE_LATERAL_TOL_LOOSE:
+        if grab['extra'] >= GRAPPLE_EXTRA_MEASURES:
+            return True
+        # Nearly there: what's left may just be noise - keep these readings
+        # and average over a longer window before moving again
+        grab['extra'] += 1
+        grab['window'] += GRAPPLE_MEASURE_TIME
+        return False
+
+    grab['rounds'] += 1
+    if grab['rounds'] > GRAPPLE_MAX_ROUNDS:
+        return None
+
+    # Face the block (rotating in place keeps the distance), then cover the gap
+    heading = pose[1]
+    if abs(lateral) > GRAPPLE_LATERAL_TOL:
+        turn = angle / TURN_RATE            # motor degrees; + = left wheel forward
+        encoder_move(turn, -turn)
+        heading += angle
+    drive_mm = 0
+    if abs(error) > GRAPPLE_DISTANCE_TOL:
+        drive_mm = error
+        drive = error / MM_PER_MOTOR_DEG    # negative: too close, back up
+        encoder_move(drive, drive)
+    # Where the camera should see us once it catches up (to skip stale readings)
+    grab['before'] = pose
+    grab['expect'] = (Point({'x': pose[0].x + drive_mm * math.cos(math.radians(heading)),
+                             'y': pose[0].y + drive_mm * math.sin(math.radians(heading))}), heading)
+    grab.update(since=time(), readings=[], extra=0, window=GRAPPLE_MEASURE_TIME)
+    return False
 
 def target_item(game_state):
     """
@@ -487,6 +584,7 @@ try:
         state_old = State.IDLE
         arrived = False 
         lost_since = None
+        item_missing_since = None   # grab: target not seen since (camera flicker)
         history = deque()
         stuck_count = 0
         enemy_since = None      # when the enemy started blocking us (avoidance)
@@ -780,6 +878,8 @@ try:
                     PID_frwd_base.reset()
                     PID_frwd_turn.reset()
                     grab_start = time()
+                    grab['phase'] = None        # fresh lining up
+                    stop_motors()
                 if time() - grab_start > GRAB_TIMEOUT:
                     # Safety net: never chase/push one block forever
                     abort_trip("Grab took too long")
@@ -790,17 +890,30 @@ try:
                 robot_location = game_state['robots'][ROBOT_ID]
                 block_location = target_item(game_state)
                 if block_location is None:
-                    abort_trip("Target is gone")
-                    is_block_path = True
-                    arrived = True
+                    # One missing frame is camera flicker; only a while is "gone"
+                    item_missing_since = item_missing_since or time()
+                    if time() - item_missing_since >= GRAB_MISSING_TIME:
+                        abort_trip("Target is gone")
+                        is_block_path = True
+                        arrived = True
+                        continue
+                    speed_left = speed_right = 0
+                    left_motor.run_forever(speed_sp=0)
+                    right_motor.run_forever(speed_sp=0)
                     continue
+                item_missing_since = None
                 # Block close to the wall ahead: grab from further back so the
                 # arm doesn't come down on the wall
                 to_wall = board.wall_distance(Point(robot_location['position']),
                                               Point(block_location['position']))
                 grab_dist = GRAPPLE_DISTANCE + max(0, GRAPPLE_WALL_REACH - to_wall)
-                speed_left, speed_right, grapple = move_to_grapple(
-                    robot_location, block_location, grab_dist)
+                speed_left = speed_right = 0
+                grapple = grab_step(robot_location, block_location, grab_dist)
+                if grapple is None:
+                    abort_trip("Can't line up with the block")
+                    is_block_path = True
+                    arrived = True
+                    continue
 
                 if grapple:
                     # Stop the wheels first: do_grapple blocks for a while
