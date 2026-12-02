@@ -433,6 +433,9 @@ state = State.FORWARD
 state_old = State.IDLE
 left_motor = LargeMotor(MOTOR_LEFT_PORT)
 right_motor = LargeMotor(MOTOR_RIGHT_PORT)
+# The 24:8 gear pair reverses the wheels: flip the motors so + is still forward
+left_motor.polarity = LargeMotor.POLARITY_INVERSED
+right_motor.polarity = LargeMotor.POLARITY_INVERSED
 
 medium_motor = MediumMotor(OUTPUT_D)
 
