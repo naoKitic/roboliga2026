@@ -295,7 +295,7 @@ def grab_step(robot_location, block_location, grab_dist):
     """
     now = time()
     if grab['phase'] is None:
-        grab.update(phase='measure', since=now, readings=[], rounds=0, extra=0,
+        grab.update(phase='measure', since=now, readings=[], rounds=0, extra=0, last_lateral=None,
                     window=GRAPPLE_MEASURE_TIME, before=None, expect=None)
     if now - grab['since'] < GRAPPLE_LAG:
         return False
@@ -336,6 +336,14 @@ def grab_step(robot_location, block_location, grab_dist):
         grab['window'] += GRAPPLE_MEASURE_TIME
         return False
 
+    # Safety net: a correction that clearly made it worse means the moves don't
+    # match the robot (turn direction / calibration) - stop instead of circling
+    last = grab.get('last_lateral')
+    if last is not None and abs(lateral) > max(1.5 * abs(last), abs(last) + 20):
+        log("Grab: correction made it worse (%d -> %d mm sideways), check TURN_RATE" % (last, lateral))
+        return None
+    grab['last_lateral'] = lateral
+
     grab['rounds'] += 1
     if grab['rounds'] > GRAPPLE_MAX_ROUNDS:
         return None
@@ -343,8 +351,10 @@ def grab_step(robot_location, block_location, grab_dist):
     # Face the block (rotating in place keeps the distance), then cover the gap
     heading = pose[1]
     if abs(lateral) > GRAPPLE_LATERAL_TOL:
-        turn = angle / TURN_RATE            # motor degrees; + = left wheel forward
-        encoder_move(turn, -turn)
+        # Same direction as the TURN state: a positive angle (block to that
+        # side) means left wheel back, right wheel forward
+        turn = angle / TURN_RATE            # robot deg -> motor deg
+        encoder_move(-turn, turn)
         heading += angle
     drive_mm = 0
     if abs(error) > GRAPPLE_DISTANCE_TOL:
