@@ -86,9 +86,14 @@ GRAPPLE_STALE_TIMEOUT = 0.6 # after a move, skip readings still showing the old 
 GRAPPLE_STALE_DEG_MM = 5 # comparing poses: 1 deg of heading counts as this many mm
 GRAIN_MIN = {'turn': 4, 'drive': 25} # learn the move scale only from moves at least
                                      # this big (deg / mm): smaller ones are mostly noise
-GRAIN_DRIVE_MAX_ANGLE = 10 # ... and the drive scale only when we ended up facing the block
+GRAIN_RATE = 0.4 # how fast the scale follows a new measurement (1 = at once)
 GRAPPLE_PUSH_MIN_MOVE = 20 # grab: drove at least this far (mm) but the block got less than
                            # half that closer = pushing it: grab where it is
+GRAPPLE_TRUST_RESIDUAL = 0.3 # a move that left at most this fraction of itself to go
+                             # counts as accurate ("trusted") ...
+GRAPPLE_TRUST_LATERAL = 40 # ... then a final correction up to this sideways (mm) ...
+GRAPPLE_TRUST_DISTANCE = 60 # ... and this distance error (mm) is made and the block
+                            # grabbed at once, without checking with the camera again
 GRAPPLE_MOVE_SPEED = 300 / GEAR_RATIO # motor deg/s for the encoder moves while lining up
 MM_PER_MOTOR_DEG = 3.14159 * 56 / 360 * GEAR_RATIO # mm driven per motor degree (56 mm
                  # wheels). Calibrate: grabs always short -> raise, always too far -> lower
