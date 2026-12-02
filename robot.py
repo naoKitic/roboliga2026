@@ -355,6 +355,17 @@ def grab_step(robot_location, block_location, grab_dist):
     pose = (Point({'x': avg(2), 'y': avg(3)}), avg(4))
     error = distance - grab_dist
     lateral = distance * math.sin(math.radians(angle))
+    if grab.get('asked') and grab['asked'][1] > 0:
+        # Drove forward but the block barely got closer: it's touching the
+        # grapple and getting pushed along. Grab it here instead of pushing on
+        # (the drive gain would also learn to push ever harder).
+        moved = get_distance(pose[0], grab['before'][0])
+        closed = grab['asked'][1] - error
+        if moved >= GRAPPLE_PUSH_MIN_MOVE and closed < moved * 0.5 \
+                and abs(lateral) <= GRAPPLE_LATERAL_TOL_LOOSE:
+            print("Grab: block pushed along (moved %d mm, %d mm closer), grabbing at %d mm"
+                  % (moved, closed, distance))
+            return True
     if grab.get('asked'):
         asked_turn, asked_drive = grab['asked']
         learn_gain('turn', asked_turn, angle)

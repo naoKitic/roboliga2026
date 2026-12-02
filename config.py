@@ -87,6 +87,8 @@ GRAPPLE_STALE_DEG_MM = 5 # comparing poses: 1 deg of heading counts as this many
 GRAIN_MIN = {'turn': 4, 'drive': 25} # learn the move scale only from moves at least
                                      # this big (deg / mm): smaller ones are mostly noise
 GRAIN_DRIVE_MAX_ANGLE = 10 # ... and the drive scale only when we ended up facing the block
+GRAPPLE_PUSH_MIN_MOVE = 20 # grab: drove at least this far (mm) but the block got less than
+                           # half that closer = pushing it: grab where it is
 GRAPPLE_MOVE_SPEED = 300 / GEAR_RATIO # motor deg/s for the encoder moves while lining up
 MM_PER_MOTOR_DEG = 3.14159 * 56 / 360 * GEAR_RATIO # mm driven per motor degree (56 mm
                  # wheels). Calibrate: grabs always short -> raise, always too far -> lower
