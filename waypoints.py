@@ -787,17 +787,16 @@ class Waypoint():
         return [d]      # no room on either side (trees/wall): drive through
 
     def _segment_free(self, a, b, step=100):
-        """World segment stays on the board and out of tree cells."""
+        """World segment stays on the board and TREE_CLEARANCE away from tree cells."""
         n = max(1, int(sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2) // step))
         for i in range(n + 1):
             x = a.x + (b.x - a.x) * i / n
             y = a.y + (b.y - a.y) * i / n
             if not (50 <= x <= 50 + 500 * NUM_CELLS_WIDTH and 50 <= y <= 50 + 500 * NUM_CELLS_HEIGHT):
                 return False
-            cell = self.coord_to_map(Point({'x': x, 'y': y}))
-            if cell.x >= NUM_CELLS_WIDTH or cell.y >= NUM_CELLS_HEIGHT or self._is_obstacle(cell.x, cell.y):
-                return False
-        return True
+        # Out of tree cells by TREE_CLEARANCE (the robot's half width), not just its centre line
+        to_cell = lambda v: (v - 300) / 500     # world -> cell units, centres on integers
+        return self._clear_of_obstacles(to_cell(a.x), to_cell(a.y), to_cell(b.x), to_cell(b.y))
 
     def cells_between(self, a: Point, b: Point):
         """
@@ -873,7 +872,8 @@ class Waypoint():
         for x, y in self.cells_between(a, b):
             if self._is_obstacle(x, y):
                 return False
-        return True
+        # The robot is wider than a line: also keep TREE_CLEARANCE from tree cells
+        return self._clear_of_obstacles(a.x, a.y, b.x, b.y)
 
     def _clear_of_obstacles(self, ax, ay, bx, by):
         """Segment in cell units (cell centres are integers) clear of obstacle cells."""

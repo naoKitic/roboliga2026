@@ -228,13 +228,19 @@ class TestDetour(unittest.TestCase):
         self.assertEqual(len(wp.detour(path, skip_ids=("target",))), 2)
 
     def test_other_side_when_a_tree_is_in_the_way(self):
-        # Leg along y=600 (just inside row 1), block just past it; the near
-        # side would dip into row 0, which is all trees -> go the other way
-        wp = self.board(blocks=[("b", 1800, 630)],
+        # Leg along y=700 (row 1, TREE_CLEARANCE off row 0), block just past it;
+        # the near side would dip into row 0, which is all trees -> go the other way
+        wp = self.board(blocks=[("b", 1800, 730)],
                         trees=[("t%d" % x, 300 + 500 * x, 300) for x in range(7)])
-        path = wp.detour([P(300, 600), P(3300, 600)])
+        path = wp.detour([P(300, 700), P(3300, 700)])
         self.assertEqual(len(path), 4)
-        self.assertGreater(min(p.y for p in path[1:-1]), 600)
+        self.assertGreater(min(p.y for p in path[1:-1]), 700)
+
+    def test_sidestep_keeps_tree_clearance(self):
+        # Near side (y=620) passes 70 mm from tree cell (3,0): take the other side
+        wp = self.board(blocks=[("b", 1800, 820)], trees=[("t", 1800, 300)])
+        path = wp.detour([P(300, 800), P(3300, 800)])
+        self.assertGreater(min(p.y for p in path[1:-1]), 800)
 
     def test_two_blocks_in_a_row(self):
         from config import BLOCK_CLEARANCE
@@ -304,6 +310,16 @@ def game_state(bricks=(), trees=(), robot=(300, 300)):
 def centre(x, y):
     """World coords of the centre of cell (x, y)."""
     return 300 + 500 * x, 300 + 500 * y
+
+
+class TestTreeClearance(unittest.TestCase):
+
+    def test_route_leg_does_not_graze_a_tree_corner(self):
+        # (0,0)->(3,2) never enters cell (3,1) but passes 69 mm from its
+        # corner: the robot's side would scrape into the tree cell
+        wp = make_wp(obstacles=[(3, 1)])
+        self.assertFalse(wp.line_of_sight(P(0, 0), P(3, 2)))
+        self.assertTrue(wp.line_of_sight(P(0, 0), P(6, 0)))
 
 
 class TestNaturalist(unittest.TestCase):
