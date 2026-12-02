@@ -186,6 +186,7 @@ creep = []      # move_to_grapple: (time, distance) while creeping toward the bl
 grab_track = {'last': 0, 'tries': 0}
 
 def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DISTANCE,
+                    kp=GRAPPLE_APPROACH_KP, speed_max=GRAPPLE_APPROACH_SPEED, speed_min=GRAPPLE_SPEED_MIN,
                     dist_tol=GRAPPLE_DISTANCE_TOL, lat_tol=GRAPPLE_LATERAL_TOL, settle_time=GRAPPLE_SETTLE_TIME):
     """
     Line up so the block is grapple_distance (+- GRAPPLE_DISTANCE_TOL) away and
@@ -243,15 +244,15 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
     if error < -dist_tol:
         # Overshot: back straight up (the angle is unreliable this close)
         del creep[:]
-        back = max(error * GRAPPLE_APPROACH_KP, -GRAPPLE_APPROACH_SPEED)
-        back = min(back, -GRAPPLE_SPEED_MIN)
+        back = max(error * kp, -speed_max)
+        back = min(back, -speed_min)
         return back, back, False
 
     turn = PID_frwd_turn.update(measurement=angle)
     if in_range or abs(angle) > ANGLE_TOLERANCE_FORWARD:
         # Right distance but off to the side, or facing the wrong way:
         # rotate in place, but not so slow it stalls
-        turn = limit_turn(math.copysign(max(abs(turn), GRAPPLE_SPEED_MIN), turn), angle)
+        turn = limit_turn(math.copysign(max(abs(turn), speed_min), turn), angle)
         del creep[:]
         return -turn, turn, False
 
@@ -270,9 +271,9 @@ def move_to_grapple(robot_location, block_location, grapple_distance=GRAPPLE_DIS
             # Seen often? The real touching distance is above GRAPPLE_DISTANCE + TOL
             log("Block touches the grapple at %d mm, grabbing" % distance)
             return 0, 0, True
-        turn = limit_turn(math.copysign(max(abs(turn), GRAPPLE_SPEED_MIN), turn), angle)
+        turn = limit_turn(math.copysign(max(abs(turn), speed_min), turn), angle)
         return -turn, turn, False       # touching but off to the side: line up
-    forward = min(max(error * GRAPPLE_APPROACH_KP, GRAPPLE_SPEED_MIN), GRAPPLE_APPROACH_SPEED)
+    forward = min(max(error * kp, speed_min), speed_max)
     turn = limit_turn(min(max(turn, -forward), forward), angle)
     return forward - turn, forward + turn, False
 
@@ -304,17 +305,25 @@ def learn_gain(kind, asked, done):
     ratio = min(max(asked / done, 0.5), 2.0)
     grab_gain[kind] = min(max(grab_gain[kind] * ratio ** GRAIN_RATE, 0.3), 4.0)
 
-def encoder_move(left_deg, right_deg, speed=GRAPPLE_MOVE_SPEED):
-    """Turn the wheels by exact motor degrees (encoders), wait until done."""
+def encoder_move(left_deg, right_deg, speed=GRAPPLE_DRIVE_SPEED):
+    """
+    Turn the wheels by exact motor degrees (encoders), wait until done. A
+    short speed ramp at start and end keeps the wheels from slipping at the
+    higher speed (the learned grab_gain absorbs what slip is left).
+    """
     start = time()
     for motor, deg in ((left_motor, left_deg), (right_motor, right_deg)):
         if abs(deg) >= 1:
+            motor.ramp_up_sp = motor.ramp_down_sp = GRAPPLE_RAMP_MS
             motor.run_to_rel_pos(position_sp=round(deg), speed_sp=speed, stop_action="brake")
-    deadline = start + 0.3 + 2.0 * max(abs(left_deg), abs(right_deg)) / speed
+    deadline = start + 0.3 + GRAPPLE_RAMP_MS / 1000.0 + 2.0 * max(abs(left_deg), abs(right_deg)) / speed
     sleep(0.02)     # let the motors report 'running' before polling
     while time() < deadline and ('running' in left_motor.state or 'running' in right_motor.state):
         sleep(0.005)
     stop_motors()
+    # Ramps also apply to run_forever: switch them off again for normal driving
+    left_motor.ramp_up_sp = left_motor.ramp_down_sp = 0
+    right_motor.ramp_up_sp = right_motor.ramp_down_sp = 0
     add_time('grabmove', time() - start)
 
 def grab_step(robot_location, block_location, grab_dist):
@@ -434,7 +443,7 @@ def correct(angle, error, lateral, pose):
         # Same direction as the TURN state: a positive angle (block to that
         # side) means left wheel back, right wheel forward
         turn = angle * grab_gain['turn'] / TURN_RATE    # robot deg -> motor deg
-        encoder_move(-turn, turn)
+        encoder_move(-turn, turn, GRAPPLE_TURN_SPEED)
         heading += angle
         asked_turn = angle
     drive_mm = 0
@@ -1139,7 +1148,8 @@ try:
                 cell_centre = {'position': {'x': target.x, 'y': target.y}}
                 speed_left, speed_right, drop = move_to_grapple(
                     robot_location, cell_centre, dist_tol=PLACE_DISTANCE_TOL,
-                    lat_tol=PLACE_LATERAL_TOL, settle_time=0)
+                    lat_tol=PLACE_LATERAL_TOL, settle_time=0, kp=PLACE_APPROACH_KP,
+                    speed_max=PLACE_APPROACH_SPEED, speed_min=PLACE_SPEED_MIN)
 
                 if drop:
                     release()

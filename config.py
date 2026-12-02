@@ -77,6 +77,9 @@ PLACE_EDGE_MARGIN = 100 # naturalist: drop the tree at least this far (mm) insid
 PLACE_BRICK_CLEARANCE = 200 # ... and this far from the bricks in it (not on / against them)
 SUPPLY_TRACK_DIST = 80 # naturalist at the supply: keep following the chosen tree if it
                        # shows up within this (mm) of where it was (ids may swap)
+PLACE_APPROACH_KP = 3 # naturalist dropping a tree: wheel speed per mm still to go ...
+PLACE_APPROACH_SPEED = 500 # ... up to this (motor deg/s) ...
+PLACE_SPEED_MIN = 80 # ... and at least this - only +-80 mm is needed, no need to creep
 PLACE_DISTANCE_TOL = 80 # naturalist dropping a tree: the cell is 500 mm wide, so
 PLACE_LATERAL_TOL = 80  # +- this (mm) is plenty - drop at once, no settle/retries
 # Grab: measure standing still, then one exact encoder move, repeat
@@ -98,7 +101,10 @@ GRAPPLE_TRUST_RESIDUAL = 0.3 # a move that left at most this fraction of itself 
 GRAPPLE_TRUST_LATERAL = 40 # ... then a final correction up to this sideways (mm) ...
 GRAPPLE_TRUST_DISTANCE = 60 # ... and this distance error (mm) is made and the block
                             # grabbed at once, without checking with the camera again
-GRAPPLE_MOVE_SPEED = 300 / GEAR_RATIO # motor deg/s for the encoder moves while lining up
+GRAPPLE_DRIVE_SPEED = 600 # motor deg/s for the encoder drives while lining up (~880 mm/s
+                          # top; short moves never reach it). Wheels slip: lower / longer ramp
+GRAPPLE_TURN_SPEED = 250 # motor deg/s for the encoder turns (~450 robot deg/s top)
+GRAPPLE_RAMP_MS = 150 # speed ramp (ms, from 0 to full motor speed) at start/end of each move
 MM_PER_MOTOR_DEG = 3.14159 * 56 / 360 * GEAR_RATIO # mm driven per motor degree (56 mm
                  # wheels). Calibrate: grabs always short -> raise, always too far -> lower
 GRAB_MISSING_TIME = 0.5 # target not seen this long (s) while grabbing = gone
