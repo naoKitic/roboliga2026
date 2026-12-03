@@ -7,8 +7,8 @@ GEAR_RATIO = 3 # wheel turns per motor turn (24:8 gears). Speeds below that stee
 
 LOOP_SLEEP = 0.02 # pause per control tick (s); the server request already paces
                   # the loop, a long sleep only makes position updates staler
-SPEED_MAX = 1000 # Max allowed speed by any of the motors
-SPEED_BASE_MAX = 1000 # Max allowed speed when going forward. Set lower than 
+SPEED_MAX = 1050 # Max allowed speed by any of the motors
+SPEED_BASE_MAX = 1050 # Max allowed speed when going forward. Set lower than 
                      # speed max to allow turning at this speed
                      
 TOLERANCE = 200 # How close x and y should be to the FINAL waypoint
@@ -58,8 +58,8 @@ TREE_CLEARANCE = 100 # a straight leg keeps at least this far (mm) from tree cel
 BLOCK_DETOUR_DEPTH = 3 # max nested sidesteps per leg (blocks next to blocks)
 LEG_PENALTY = 0.5 # path finding: extra cost (in cells) per waypoint, so a route
                   # only adds a stop/turn when it is at least this much shorter
-GRAPPLE_DISTANCE = 150 # distance to the block at which we rotate and grab
-GRAPPLE_WALL_REACH = 100 # how far (mm) the lowered arm reaches past the block's centre.
+GRAPPLE_DISTANCE = 180 # distance to the block at which we rotate and grab
+GRAPPLE_WALL_REACH = 30 # how far (mm) the lowered arm reaches past the block's centre.
                          # A block closer than this to the wall ahead is grabbed from
                          # further back by the difference, so the arm misses the wall.
                          # Calibrate: arm still hits the wall -> raise
@@ -128,7 +128,7 @@ CARRY_LOST_DISTANCE = 450 # carried item further than this from the robot ...
 CARRY_LOST_TIME = 0.4 # ... for this long (s) = grab missed / dropped
 GRAPPLE_UP = 0 # arm encoder position when raised (zeroed at startup)
 
-GRAPPLE_DOWN = -140 # arm encoder position when fully down on the block
+GRAPPLE_DOWN = -170 # arm encoder position when fully down on the block
 GRAPPLE_SPEED = 80 # arm speed in %
 RELEASE_BACKUP_SPEED = 300 / GEAR_RATIO # after dropping a block/tree, back away at this wheel speed
 RELEASE_BACKUP_TIME = 0.6 # ... for this long (s), so the next trip doesn't push it
@@ -193,7 +193,7 @@ MOTOR_RIGHT_PORT = OUTPUT_B
 ROBOT_ID = '41'
 
 SERVER_URL = "192.168.1.137:8088/game/"
-GAME_ID = "66fc"
+GAME_ID = "eefe"
 
 # For testing using odometry, will not be used in the actual setting 
 DEBUG_PRINTS = False # status prints (every tick too); set False for matches,
@@ -208,6 +208,6 @@ TRACK_WIDTH_CM = 9.5 # distance between wheels
 BOARD_WIDTH = 3500
 BOARD_HEIGHT = 2500
 
-IGNORE_PAUSE = True
-IGNORE_TIMER = True
-IGNORE_GAME_ON = True
+IGNORE_PAUSE = False
+IGNORE_TIMER = False
+IGNORE_GAME_ON = False
